@@ -1,0 +1,22 @@
+.museum-scene {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.museum-scene__canvas {
+  position: absolute !important;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.museum-scene__fallback {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 57%, rgba(147, 94, 194, 0.2), transparent 35%),
+    linear-gradient(180deg, rgba(7, 8, 18, 0.14), rgba(8, 8, 17, 0.44));
+}
