@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import FloatingParticles from './FloatingParticles.jsx'
-import InfinitySymbol from './InfinitySymbol.jsx'
 import Lighting from './Lighting.jsx'
-import MuseumArchitecture from './MuseumArchitecture.jsx'
 import './MuseumScene.css'
 
 function CameraDrift({ enabled }) {
@@ -76,9 +74,7 @@ function MuseumScene({ eventSource }) {
         onCreated={({ gl }) => gl.setClearColor('#080a16', 0)}
       >
         <Lighting />
-        <MuseumArchitecture />
-        <InfinitySymbol reducedMotion={reducedMotion} />
-        <FloatingParticles count={isMobile ? 130 : 380} />
+        <FloatingParticles count={isMobile ? 120 : 280} />
         <CameraDrift enabled={!reducedMotion} />
       </Canvas>
     </div>

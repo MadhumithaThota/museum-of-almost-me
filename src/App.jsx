@@ -15,6 +15,7 @@ function App() {
   const [selectedLife, setSelectedLife] = useState(alternateLives[0])
   const [galleryTab, setGalleryTab] = useState('lives')
   const [detailTab, setDetailTab] = useState('letter')
+  const [possibilitiesFrom, setPossibilitiesFrom] = useState('detail')
 
   useEffect(() => {
     if (screen !== 'generation') return undefined
@@ -50,6 +51,7 @@ function App() {
     setStoryError('')
     setSelectedLife(alternateLives[0])
     setGalleryTab('lives')
+    setPossibilitiesFrom('detail')
     setScreen('landing')
   }
 
@@ -75,7 +77,10 @@ function App() {
           onTabChange={setGalleryTab}
           onSelectLife={openLife}
           onBack={() => setScreen('story')}
-          onPossibilities={() => setScreen('possibilities')}
+          onPossibilities={() => {
+            setPossibilitiesFrom('gallery')
+            setScreen('possibilities')
+          }}
         />
       )}
       {screen === 'detail' && (
@@ -84,13 +89,16 @@ function App() {
           activeTab={detailTab}
           onTabChange={setDetailTab}
           onBack={() => setScreen('gallery')}
-          onContinue={() => setScreen('possibilities')}
+          onContinue={() => {
+            setPossibilitiesFrom('detail')
+            setScreen('possibilities')
+          }}
         />
       )}
       {screen === 'possibilities' && (
         <PossibilitiesScreen
           onExploreAgain={startAgain}
-          onBack={() => setScreen('detail')}
+          onBack={() => setScreen(possibilitiesFrom)}
         />
       )}
     </main>

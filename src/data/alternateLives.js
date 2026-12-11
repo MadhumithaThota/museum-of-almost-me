@@ -4,13 +4,12 @@ export const alternateLives = [
     title: 'The Filmmaker',
     tagline: 'Lights. Camera. Dreams.',
     subtitle: 'A life behind the lens.',
-    image:
-      'https://images.unsplash.com/photo-1503095396549-807759245b35?auto=format&fit=crop&w=1800&q=88',
+    image: '/backgrounds/05-exhibit-default.webp',
     location: 'Brooklyn, New York',
     year: '2014 — now',
-    bio: 'You traded lecture halls for little theaters and learned to find whole worlds inside ordinary moments. Your first short film was shot on borrowed equipment, with friends who believed in the story before anyone else did. Years later, you are still chasing that same feeling: the hush just before the lights go down, and the moment a stranger sees their own life on screen.',
+    bio: "In this alternate life, you followed your passion for storytelling. You've directed award-winning films, traveled the world, and inspired millions.",
     letter:
-      'I wonder if you still notice how the light changes at the end of the day. I do. I have built a life around noticing it — the blue hour on the walk home, the warmth in someone’s voice when they tell the truth, the quiet courage in an unfinished idea. I hope you know you don’t have to choose this exact life to keep making things. The first scene is always just the decision to begin.',
+      "The version who chose filmmaking. I just wanted to say — you made the right choice. The stories we've told, the people we've reached... it's been an incredible journey.",
     memories: [
       {
         caption: 'The first set',
