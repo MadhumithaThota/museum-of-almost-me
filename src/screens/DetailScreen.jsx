@@ -1,12 +1,11 @@
 import { useState } from 'react'
 import BrandMark from '../components/BrandMark.jsx'
 import Icon from '../components/Icon.jsx'
-import ScreenHeader from '../components/ScreenHeader.jsx'
 
 const tabs = [
-  { id: 'letter', label: 'Letter', icon: 'mail' },
-  { id: 'chat', label: 'Chat', icon: 'message' },
-  { id: 'goals', label: 'Goals', icon: 'trophy' },
+  { id: 'letter', label: 'Letter' },
+  { id: 'chat', label: 'Chat' },
+  { id: 'goals', label: 'Goals' },
 ]
 
 function DetailScreen({ life, activeTab, onTabChange, onBack, onContinue }) {
@@ -31,45 +30,43 @@ function DetailScreen({ life, activeTab, onTabChange, onBack, onContinue }) {
 
   return (
     <section className="detail-screen">
-      <div className="detail-backdrop" style={{ backgroundImage: `url("${life.image}")` }} aria-hidden="true" />
-      <ScreenHeader onBack={onBack} backLabel="All alternate lives" eyebrow="EXHIBIT 01 · AN ALMOST YOU" />
+      <div
+        className="detail-backdrop"
+        style={{ backgroundImage: `url("${life.image || '/backgrounds/05-exhibit-default.webp'}")` }}
+        aria-hidden="true"
+      />
+      <header className="detail-topbar">
+        <button className="pill-back-btn" type="button" onClick={onBack}>
+          <Icon name="arrow-left" size={15} />
+          <span>Back</span>
+        </button>
+      </header>
+
       <div className="detail-layout">
         <div className="detail-story">
-          <span className="eyebrow detail-story__eyebrow">
-            <span className="eyebrow__line" /> A LIFE IN ANOTHER LIGHT
-          </span>
           <h1>{life.title}</h1>
           <p className="detail-story__subtitle">{life.subtitle}</p>
           <p className="detail-story__bio">{life.bio}</p>
-          <div className="detail-story__meta">
-            <span><Icon name="compass" size={15} /> {life.location}</span>
-            <span><Icon name="clock" size={15} /> {life.year}</span>
-          </div>
 
           <div className="memory-gallery">
-            <div className="memory-gallery__heading">
-              <span className="eyebrow">FRAGMENTS FROM THIS LIFE</span>
-              <span>01 — 04</span>
-            </div>
+            <span className="memory-gallery__label">Key Memories</span>
             <div className="memory-gallery__grid">
-              {life.memories.map((memory, index) => (
+              {life.memories.map((memory) => (
                 <figure className="memory-thumb" key={memory.caption}>
                   <img src={memory.image} alt={memory.caption} loading="lazy" />
-                  <figcaption><span>0{index + 1}</span> {memory.caption}</figcaption>
+                  <figcaption>{memory.caption}</figcaption>
                 </figure>
               ))}
             </div>
           </div>
+
           <button className="detail-continue" type="button" onClick={onContinue}>
-            Carry a little of this with you <Icon name="arrow-right" size={17} />
+            <span>Present Possibilities</span>
+            <Icon name="arrow-right" size={15} />
           </button>
         </div>
 
         <aside className={`reflection-panel reflection-panel--${activeTab}`}>
-          <div className="reflection-panel__heading">
-            <BrandMark compact />
-            <span>AN ENCOUNTER WITH YOU</span>
-          </div>
           <div className="reflection-tabs" role="tablist" aria-label="Alternate life reflections">
             {tabs.map((tab) => (
               <button
@@ -80,7 +77,6 @@ function DetailScreen({ life, activeTab, onTabChange, onBack, onContinue }) {
                 type="button"
                 onClick={() => onTabChange(tab.id)}
               >
-                <Icon name={tab.icon} size={15} />
                 {tab.label}
               </button>
             ))}
@@ -88,10 +84,12 @@ function DetailScreen({ life, activeTab, onTabChange, onBack, onContinue }) {
 
           {activeTab === 'letter' && (
             <div className="letter-panel" role="tabpanel">
-              <span className="letter-panel__date">A LETTER, FROM ANOTHER LIFE</span>
-              <p className="letter-panel__salutation">Dear you,</p>
-              <p>{life.letter}</p>
-              <span className="letter-panel__signature">With all the lives I could have lived,<br /><em>you</em></span>
+              <p className="letter-panel__salutation">Hey, it&apos;s you.</p>
+              <p className="letter-panel__body">{life.letter}</p>
+              <p className="letter-panel__closing">Dream bigger. Always.</p>
+              <span className="letter-panel__signature">
+                — Your {life.title.replace('The ', '')} Self ❤️
+              </span>
             </div>
           )}
 
@@ -132,7 +130,6 @@ function DetailScreen({ life, activeTab, onTabChange, onBack, onContinue }) {
                   </div>
                 ))}
               </div>
-              <p className="goals-panel__note">Some dreams wait patiently for their moment.</p>
             </div>
           )}
         </aside>

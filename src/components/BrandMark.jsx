@@ -20,8 +20,8 @@ function BrandMark({ compact = false }) {
       </svg>
       {!compact && (
         <span className="brand-mark__name">
-          THE MUSEUM
-          <span>OF ALMOST ME</span>
+          The Museum
+          <span>of Almost Me</span>
         </span>
       )}
     </span>
