@@ -13,23 +13,19 @@ export const alternateLives = [
     memories: [
       {
         caption: 'The first set',
-        image:
-          'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=620&q=82',
+        image: '/backgrounds/02-story-input.webp',
       },
       {
         caption: 'A city of stories',
-        image:
-          'https://images.unsplash.com/photo-1519608487953-e999c86e7455?auto=format&fit=crop&w=620&q=82',
+        image: '/backgrounds/06-possibilities.webp',
       },
       {
         caption: 'Between takes',
-        image:
-          'https://images.unsplash.com/photo-1516280440614-37939bbacd81?auto=format&fit=crop&w=620&q=82',
+        image: '/backgrounds/03-generation-portal.webp',
       },
       {
         caption: 'Opening night',
-        image:
-          'https://images.unsplash.com/photo-1503095396549-807759245b35?auto=format&fit=crop&w=620&q=82',
+        image: '/backgrounds/01-landing.webp',
       },
     ],
     goals: [
@@ -44,18 +40,17 @@ export const alternateLives = [
     title: 'The Explorer',
     tagline: 'See more. Live more.',
     subtitle: 'A life measured in horizons.',
-    image:
-      'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1800&q=88',
+    image: '/backgrounds/04-gallery-hall.webp',
     location: 'Somewhere new',
     year: '2013 — now',
     bio: 'You learned to pack light and let curiosity choose the next turn. There were mountain mornings, train windows, and conversations with people whose names you still remember. The distance did not make you a different person so much as reveal the parts of you that had been waiting for a wider sky.',
     letter:
       'I am writing from a small table near a window, somewhere neither of us has been before. I thought travel would make me feel far away from home. Instead, it taught me how many ways there are to find one. Keep your sense of wonder close. You can follow it on a grand adventure or all the way down the street.',
     memories: [
-      { caption: 'First light', image: 'https://images.unsplash.com/photo-1470770841072-f978cf4d019e?auto=format&fit=crop&w=620&q=82' },
-      { caption: 'Open road', image: 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=620&q=82' },
-      { caption: 'Far from ordinary', image: 'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=620&q=82' },
-      { caption: 'A place to pause', image: 'https://images.unsplash.com/photo-1518837695005-2083093ee35b?auto=format&fit=crop&w=620&q=82' },
+      { caption: 'First light', image: '/backgrounds/01-landing.webp' },
+      { caption: 'Open road', image: '/backgrounds/06-possibilities.webp' },
+      { caption: 'Far from ordinary', image: '/backgrounds/03-generation-portal.webp' },
+      { caption: 'A place to pause', image: '/backgrounds/05-exhibit-default.webp' },
     ],
     goals: [
       { title: 'Take the long way somewhere', year: '2015', complete: true },
@@ -69,18 +64,17 @@ export const alternateLives = [
     title: 'The Researcher',
     tagline: 'Discover. Innovate. Inspire.',
     subtitle: 'A life spent asking better questions.',
-    image:
-      'https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=1800&q=88',
+    image: '/backgrounds/02-story-input.webp',
     location: 'Cambridge, Massachusetts',
     year: '2012 — now',
     bio: 'You followed the questions that would not leave you alone. Long days in the lab gave way to surprising breakthroughs, generous collaborators, and a deep respect for all the things you did not yet know. The work was never only about answers; it was about making room for the next person to wonder.',
     letter:
       'The best part is still the moment just before an answer: all that possibility held in a single question. I hope you have kept asking yours, wherever you ended up. There are so many ways to make a difference, and not all of them happen under fluorescent lights. Stay curious about the world, and especially about yourself.',
     memories: [
-      { caption: 'A first discovery', image: 'https://images.unsplash.com/photo-1581093458791-9d42e3c3b761?auto=format&fit=crop&w=620&q=82' },
-      { caption: 'The notebook', image: 'https://images.unsplash.com/photo-1532619675605-1ede6c2ed2b0?auto=format&fit=crop&w=620&q=82' },
-      { caption: 'Working together', image: 'https://images.unsplash.com/photo-1531482615713-2afd69097998?auto=format&fit=crop&w=620&q=82' },
-      { caption: 'A new question', image: 'https://images.unsplash.com/photo-1530210124550-912dc1381cb8?auto=format&fit=crop&w=620&q=82' },
+      { caption: 'A first discovery', image: '/backgrounds/03-generation-portal.webp' },
+      { caption: 'The notebook', image: '/backgrounds/04-gallery-hall.webp' },
+      { caption: 'Working together', image: '/backgrounds/01-landing.webp' },
+      { caption: 'A new question', image: '/backgrounds/06-possibilities.webp' },
     ],
     goals: [
       { title: 'Ask a question no one had asked', year: '2015', complete: true },
