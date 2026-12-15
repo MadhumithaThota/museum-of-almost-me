@@ -7,12 +7,14 @@ const schema = a.schema({
     .model({
       story: a.string().required(),
       title: a.string(),
+      gender: a.string(),
       butterflyEffect: a.json(),
       possibilities: a.json(),
+      owner: a.string().authorization((allow) => [allow.owner().to(['read', 'delete'])]),
       alternateLives: a.hasMany('AlternateLife', 'museumId'),
       savedActions: a.hasMany('SavedAction', 'museumId'),
     })
-    .authorization((allow) => [allow.guest(), allow.owner()]),
+    .authorization((allow) => [allow.owner()]),
 
   AlternateLife: a
     .model({
@@ -22,6 +24,7 @@ const schema = a.schema({
       title: a.string().required(),
       tagline: a.string(),
       subtitle: a.string(),
+      sceneTheme: a.string(),
       image: a.string(),
       location: a.string(),
       year: a.string(),
@@ -30,9 +33,10 @@ const schema = a.schema({
       memories: a.json(),
       goals: a.json(),
       personaPrompt: a.string(),
+      owner: a.string().authorization((allow) => [allow.owner().to(['read', 'delete'])]),
       chatMessages: a.hasMany('ChatMessage', 'alternateLifeId'),
     })
-    .authorization((allow) => [allow.guest(), allow.owner()]),
+    .authorization((allow) => [allow.owner()]),
 
   ChatMessage: a
     .model({
@@ -40,8 +44,9 @@ const schema = a.schema({
       alternateLife: a.belongsTo('AlternateLife', 'alternateLifeId'),
       sender: a.string().required(),
       text: a.string().required(),
+      owner: a.string().authorization((allow) => [allow.owner().to(['read', 'delete'])]),
     })
-    .authorization((allow) => [allow.guest(), allow.owner()]),
+    .authorization((allow) => [allow.owner()]),
 
   SavedAction: a
     .model({
@@ -51,17 +56,19 @@ const schema = a.schema({
       subtitle: a.string(),
       actionLabel: a.string(),
       completed: a.boolean().default(false),
+      owner: a.string().authorization((allow) => [allow.owner().to(['read', 'delete'])]),
     })
-    .authorization((allow) => [allow.guest(), allow.owner()]),
+    .authorization((allow) => [allow.owner()]),
 
   generateMuseum: a
     .query()
     .arguments({
       story: a.string().required(),
+      gender: a.string(),
     })
     .returns(a.string())
     .handler(a.handler.function(generateMuseum))
-    .authorization((allow) => [allow.guest(), allow.authenticated()]),
+    .authorization((allow) => [allow.authenticated()]),
 
   chatAlternateSelf: a
     .query()
@@ -69,10 +76,11 @@ const schema = a.schema({
       lifeProfile: a.string().required(),
       history: a.string().required(),
       message: a.string().required(),
+      gender: a.string(),
     })
     .returns(a.string())
     .handler(a.handler.function(chatAlternateSelf))
-    .authorization((allow) => [allow.guest(), allow.authenticated()]),
+    .authorization((allow) => [allow.authenticated()]),
 });
 
 export type Schema = ClientSchema<typeof schema>;
@@ -80,6 +88,6 @@ export type Schema = ClientSchema<typeof schema>;
 export const data = defineData({
   schema,
   authorizationModes: {
-    defaultAuthorizationMode: 'identityPool',
+    defaultAuthorizationMode: 'userPool',
   },
 });

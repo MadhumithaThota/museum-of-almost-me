@@ -25,6 +25,9 @@ const iconPaths = {
   film: 'M4 4h16v16H4zM4 8h16M8 4v4m8-4v4m-8 4v8m8-8v8',
   clock: 'M12 8v4l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   check: 'm5 12 4 4L19 6',
+  plus: 'M12 5v14M5 12h14',
+  trash: 'M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14',
+  upload: 'M12 16V4m0 0-4 4m4-4 4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
 }
 
 function Icon({ name, size = 18, className = '' }) {

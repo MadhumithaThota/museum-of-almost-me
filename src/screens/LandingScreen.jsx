@@ -1,10 +1,11 @@
 import { lazy, Suspense, useRef } from 'react'
+import AccountBar from '../components/AccountBar.jsx'
 import BrandMark from '../components/BrandMark.jsx'
 import Icon from '../components/Icon.jsx'
 
 const MuseumScene = lazy(() => import('../components/3d/MuseumScene.jsx'))
 
-function LandingScreen({ onBegin }) {
+function LandingScreen({ onBegin, user, onOpenAuth, onSignOut }) {
   const screenRef = useRef(null)
 
   return (
@@ -14,6 +15,10 @@ function LandingScreen({ onBegin }) {
         <MuseumScene eventSource={screenRef} />
       </Suspense>
       <div className="landing-screen__grain" aria-hidden="true" />
+
+      <div className="landing-account-corner">
+        <AccountBar user={user} onOpenAuth={onOpenAuth} onSignOut={onSignOut} />
+      </div>
 
       <header className="landing-header">
         <div className="landing-header__brand">
@@ -35,9 +40,6 @@ function LandingScreen({ onBegin }) {
           <span>Begin Your Journey</span>
           <Icon name="arrow-right" size={17} />
         </button>
-        <span className="landing-content__chevron" aria-hidden="true">
-          <Icon name="chevron-down" size={18} />
-        </span>
       </div>
     </section>
   )
