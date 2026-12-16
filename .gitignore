@@ -7,16 +7,20 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
+node_modules/
+dist/
+dist-ssr/
+.vite/
 *.local
+*.tsbuildinfo
 
-# Editor directories and files
+# Editor & OS files
 .vscode/*
 !.vscode/extensions.json
 .idea
 .DS_Store
+Thumbs.db
+desktop.ini
 *.suo
 *.ntvs*
 *.njsproj
@@ -24,7 +28,8 @@ dist-ssr
 *.sw?
 
 # amplify
-.amplify
+.amplify/
+amplify_outputs.json
 amplify_outputs*
 amplifyconfiguration*
 .env*

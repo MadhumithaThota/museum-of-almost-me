@@ -1,85 +1,123 @@
 # The Museum of Almost Me
 
-**The Museum of Almost Me** is a 6-stage AI-powered interactive virtual museum that lets visitors explore the alternate lives they could have lived. Starting from a personal dream, crossroads, or "what-if" moment, the experience guides users through an atmospheric portal into three curated alternate life paths, complete with memory exhibits, letters, an interactive alternate-self conversation, butterfly-effect reflections, and actionable next steps in the present.
+> *"A museum of all the lives you could have lived."*
+
+- **Category:** Personal Expression (`#personal-expression`)
+- **Live Demo:** `https://main.<app-id>.amplifyapp.com` *(replace `<app-id>` once AWS Amplify Hosting completes deployment)*
 
 ---
 
-## Tech Stack
+## 1. Project Overview
 
-- **Frontend:** React 19, Vite, Custom CSS
-- **3D Graphics:** Three.js (`three`, `@react-three/fiber`, `@react-three/drei`)
-- **Backend & Infrastructure:** AWS Amplify Gen 2 (`@aws-amplify/backend`, `aws-amplify`), AWS CDK
-- **AI & Cloud Services (Planned):** Amazon Bedrock (`@aws-sdk/client-bedrock-runtime`), Amazon DynamoDB, Amazon S3, Amazon Cognito, AWS Lambda, AWS Amplify Hosting
+**The Museum of Almost Me** is an AI-powered interactive virtual museum built with **React 19**, **Vite**, and **AWS Amplify Gen 2** that lets visitors explore alternate versions of themselves based on dreams they deferred, opportunities they missed, and crossroads that led them down a different path.
 
----
+Throughout life, pivotal decisions shape who we become—someone might have wanted to become a filmmaker or race car driver but pursued computer science instead, dreamed of traveling the world but chose another responsibility, or wanted to start a creative business rather than following a conventional career. Rather than treating these "what-if" moments as passive text prompts, **The Museum of Almost Me** transforms them into an immersive, six-stage digital exhibition where each alternate life becomes a distinct room to enter, inspect, and converse with.
 
-## 6-Stage Experience Flow
-
-1. **Landing (`LandingScreen`):** Atmospheric glass museum hero with a transparent Three.js particle scene and journey entry.
-2. **Dream Input (`StoryScreen`):** Journal prompt (up to 200 characters) with common dream suggestions and a 3-step progress indicator.
-3. **Loading / Generation (`GenerationScreen`):** Animated portal transition while alternate lives and exhibits are prepared.
-4. **3-Path Selector (`GalleryScreen`):** Hall of arches presenting 3 alternate life paths, plus **My Letters**, **Butterfly Effect**, and **My Possibilities** tabs.
-5. **Exhibit Detail & Alternate-Self Chat (`DetailScreen`):** Full-screen exhibit showcase with bio, 4 key memories, and a **Letter / Chat / Goals** reflection panel.
-6. **Present Possibilities (`PossibilitiesScreen`):** Actionable real-world starting steps to bring parts of the dream into the present.
+The goal is not to dwell on regret, but to help people recognize different facets of their personalities, rediscover forgotten ambitions, and uncover practical possibilities they can still pursue today.
 
 ---
 
-## Quick Commands
+## 2. How the Application Works
+
+The experience guides visitors through a six-stage personal journey:
+
+1. **Stage 1: Enter & Share Your Story (`LandingScreen` & `StoryScreen`)**
+   Visitors arrive at an atmospheric twilight glass museum featuring an interactive Three.js particle canvas (`MuseumScene`, `FloatingParticles`), then describe an unfulfilled dream, crossroads, or path they wish they had explored (up to 200 characters)—for example, *"I always wanted to become a filmmaker, but I chose computer science instead"*—or pick from quick-start presets and reopen saved runs under **Your Past Exhibitions**.
+2. **Stage 2: Generate Alternate Lives (`GenerationScreen` & `generate-museum`)**
+   Amazon Bedrock (`apac.amazon.nova-pro-v1:0`) analyzes the story and synthesizes three distinct, high-contrast hypothetical life paths (such as *The Filmmaker*, *The Explorer*, and *The Entrepreneur*), each complete with a biography, location, timeline goals, imagined memories, a first-person letter, and a semantically matched `sceneTheme`. Using the signed-in user's profile gender (`Female` or `Male`, captured during Cognito registration, or neutral if unset), the generated pronouns, letter voice, and lived perspective adapt naturally while careers stay driven by the dream prompt.
+3. **Stage 3: Enter Your Personal Museum (`GalleryScreen` & `DetailScreen`)**
+   The application constructs a personal museum with dedicated exhibit rooms rendered over eight people-free widescreen twilight environments (`creator`, `explorer`, `researcher`, `director`, `musician`, `community`, `culinary`, and the multi-path vaulted hall `gallery` for custom paths outside those seven domains, such as racers, athletes, pilots, or astronauts). Each room presents four memory exhibits, milestone goals, and personal artifact uploads.
+4. **Stage 4: Meet Your Alternate Self (`DetailScreen` & `chat-alternate-self`)**
+   Visitors hold live, multi-turn conversations with each alternate identity through an AI-powered chat interface grounded in that persona's experiences and the visitor's perspective, with conversation history persisted in DynamoDB.
+5. **Stage 5: Discover the Butterfly Effect (`GalleryScreen`)**
+   Visitors explore a three-stage ripple cascade (`THE MOMENT` → `THE RIPPLE` → `THE ECHO`) illustrating how a single choice reshapes career opportunities, relationships, and creative direction over time.
+6. **Stage 6: Discover the Life That Is Still Possible (`PossibilitiesScreen`)**
+   After exploring their alternate lives, visitors receive a personalized reflection highlighting interests and ambitions they can still pursue alongside their current path, paired with a **Saved Next Steps** tracker persisted in DynamoDB.
+
+---
+
+## 3. Key Unique Features
+
+| Feature | Description |
+| :--- | :--- |
+| **Alternate Life Generator** | Synthesizes three contrasting hypothetical versions of the user's life from a personal dream or crossroads prompt via Amazon Bedrock. |
+| **Semantic `sceneTheme` Rooms** | Semantically maps related careers (e.g., filmmaker, screenwriter, or cinematographer → `director`) across eight people-free twilight `.webp` environments, defaulting to a multi-path vaulted gallery for niche paths like racing or aviation. |
+| **Cached Room Environments** | Saves each persona's assigned `sceneTheme` in DynamoDB (`AlternateLife`) so revisiting past exhibitions loads the exact room directly without extra Bedrock calls. |
+| **Perspective-Aware Letters & Chat** | Captures `Female` or `Male` (plus username and preferred name) during Cognito sign-up so first-person cursive letters, bios, memories, and chat replies match the user's identity while keeping career paths driven strictly by the dream prompt. |
+| **Meet Your Alternate Self** | Enables multi-turn, in-character AI conversations with each alternate identity, stored per exhibit in DynamoDB (`ChatMessage`). |
+| **Butterfly Effect Cascade** | Visualizes how one decision unfolds across time through a three-stage ripple sequence (`THE MOMENT` → `THE RIPPLE` → `THE ECHO`). |
+| **Memory Exhibits & S3 Artifacts** | Displays four imagined memories and milestone goals per life, plus **+ Add Artifact** uploads (up to 5 MB) stored in Amazon S3 (`museumMedia`). |
+| **Life That Is Still Possible** | Translates imagined paths into practical, achievable next steps users can save, add to, and check off in DynamoDB (`SavedAction`). |
+| **Personal Museum Collection** | Restricts museum creation, `museumId` access, and past exhibitions to authenticated Cognito owners so visitors can sign in and revisit their saved archives anytime. |
+
+---
+
+## 4. What Makes This Idea Unique?
+
+1. **Personal Expression Through Alternate Identities:** Instead of asking visitors to summarize who they already are, the platform lets them explore different facets of who they could have become.
+2. **Interactive Storytelling Over Passive Text Generation:** Visitors step inside people-free, first-person twilight rooms, read personal letters, upload keepsakes, and hold ongoing conversations with their alternate selves.
+3. **Connecting Hypothetical Lives with Real Opportunities:** Every visit bridges imagination and action by highlighting dreams and creative pursuits that remain open in the visitor's real life today.
+
+---
+
+## 5. Technical Implementation Using AWS (`ap-southeast-2`)
+
+| Technology | Purpose & Implementation |
+| :--- | :--- |
+| **AWS Amplify (Gen 2 & Hosting)** | Fullstack backend provisioning (`ampx pipeline-deploy` via [`amplify.yml`](./amplify.yml)), frontend CI/CD hosting, and client SDK integration (`aws-amplify` v6). |
+| **Amazon Bedrock** | Invokes `apac.amazon.nova-pro-v1:0` via `@aws-sdk/client-bedrock-runtime` (`ConverseCommand`) to generate structured alternate-life exhibits, perspective-matched letters, Butterfly Effect cascades, semantic `sceneTheme` assignments, and in-character dialogue. |
+| **AWS Lambda** | Runs `generate-museum` and `chat-alternate-self` backend functions (`amplify/functions/`) scoped with `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` IAM policies (`amplify/backend.ts`). |
+| **Amazon DynamoDB & AppSync** | Stores `Museum`, `AlternateLife`, `ChatMessage`, and `SavedAction` records (`allow.owner()`, immutable `owner` field protection) and exposes authenticated GraphQL queries and mutations over HTTPS (`userPool` mode in `amplify/data/resource.ts`). |
+| **Amazon S3** | Provides authenticated exhibit artifact storage (`museumMedia` bucket in `amplify/storage/resource.ts`) for visitor-uploaded images up to 5 MB. |
+| **Amazon Cognito** | Handles email sign-up (capturing `preferred_username`, `nickname`, and `gender`), email verification, sign-in, and login-gated route access (`amplify/auth/resource.ts`). |
+| **React 19, Vite & Three.js** | Powers the 6-stage SPA, interactive Three.js landing canvas (`MuseumScene`, `FloatingParticles`), luminous frosted-glass CSS UI, and eight people-free twilight `.webp` room environments. |
+
+---
+
+## 6. Expected Impact
+
+**The Museum of Almost Me** offers a reflective, creative form of personal expression—helping people rediscover forgotten interests, gain perspective on past crossroads, and turn unfulfilled ambitions into meaningful action in their everyday lives.
+
+> *Because sometimes, exploring who you could have been helps you discover who you still want to become.*
+
+---
+
+## 7. Local Development & Deployment
+
+### Prerequisites
+- Node.js 20+ and npm
+- AWS credentials configured locally (`aws configure`) with Amazon Bedrock access enabled for `apac.amazon.nova-pro-v1:0` in **`ap-southeast-2`**
+
+### Local Setup
 
 ```bash
-# Install dependencies
+# 1. Install dependencies
 npm install
 
-# Start the local Vite development server
+# 2. Deploy the Amplify Gen 2 sandbox in ap-southeast-2 (generates amplify_outputs.json)
+npx ampx sandbox --once
+
+# 3. Start the local Vite development server
 npm run dev
+```
 
-# Start the AWS Amplify Gen 2 local sandbox (generates amplify_outputs.json)
-npx ampx sandbox
+### Lint & Production Build
 
-# Build for production
+```bash
+npm run lint
 npm run build
 ```
 
----
+### AWS Amplify Hosting CI/CD
 
-## Project Task Checklist
-
-### Completed Foundation
-- [x] Initialized React + Vite project and Amplify Gen 2 scaffold (`amplify/backend.ts`, `amplify/package.json`, `amplify/tsconfig.json`).
-- [x] Built all 6 frontend screens (`LandingScreen`, `StoryScreen`, `GenerationScreen`, `GalleryScreen`, `DetailScreen`, `PossibilitiesScreen`) with state-based navigation in `src/App.jsx`.
-- [x] Built interactive Three.js landing scene (`MuseumScene`, `MuseumArchitecture`, `InfinitySymbol`, `FloatingParticles`, `Lighting`).
-- [x] Created 6 screen background assets (`BG 1.png` – `BG 6.png` / `BG 1.jpg` – `BG 6.jpg`).
-
-### Phase 1 — Local Background Assets & Cleanup
-- [x] Remove empty 0-byte `aws` file in repo root.
-- [x] Copy and optimize `BG 1` through `BG 6` from `Downloads\BG` into `public/backgrounds/` (`01-landing.webp` through `06-possibilities.webp`).
-- [x] Replace all external Unsplash URLs and `/images/FilmMaker.png` references across `src/` with local `/backgrounds/` paths.
-
-### Phase 2 — AWS Amplify Gen 2 & Amazon Bedrock Backend
-- [x] Install `@aws-sdk/client-bedrock-runtime`.
-- [x] Configure Cognito authentication in `amplify/auth/resource.ts` (email login + guest access).
-- [x] Configure S3 storage bucket (`museumMedia`) in `amplify/storage/resource.ts`.
-- [x] Create `generate-museum` Lambda (`amplify/functions/generate-museum/`) using Bedrock `ConverseCommand` to return 3 alternate lives, 4 memory exhibits per life, letters, butterfly effect nodes, and actionable possibilities.
-- [x] Create `chat-alternate-self` Lambda (`amplify/functions/chat-alternate-self/`) for in-character conversations grounded in the chosen alternate life.
-- [x] Define DynamoDB models (`Museum`, `AlternateLife`, `ChatMessage`, `SavedAction`) and custom queries (`generateMuseum`, `chatAlternateSelf`) in `amplify/data/resource.ts`.
-- [x] Wire all resources and `bedrock:InvokeModel` IAM permissions in `amplify/backend.ts`.
-- [x] Generate `amplify_outputs.json` via `npx ampx sandbox`.
-
-### Phase 3 — Frontend AI Integration & Persistence
-- [ ] Configure `Amplify.configure(outputs)` in `src/main.jsx`.
-- [ ] Create `src/services/museumApi.js` wrapping Amplify Data queries/mutations with `src/data/alternateLives.js` fallback.
-- [ ] Pass user `story` and generated `museumData` through `App.jsx` state across all screens.
-- [ ] Replace the 3.7s mock timer in `GenerationScreen.jsx` with live `generateMuseum` calls.
-- [ ] Connect `GalleryScreen.jsx` (dynamic 3 paths, My Letters, Butterfly Effect) and `PossibilitiesScreen.jsx` (dynamic action steps + saved museums).
-- [ ] Replace hardcoded chat reply in `DetailScreen.jsx` with live `chatAlternateSelf` conversation history.
-
-### Phase 4 — 3D Exhibit Room & Deployment
-- [ ] Build `src/components/3d/ExhibitRoomScene.jsx` with 4 interactive memory pedestals per alternate life and integrate a 3D Gallery / Reading View toggle into `DetailScreen.jsx`.
-- [ ] Run `npm run build` and verify zero build or lint errors.
-- [ ] Deploy via AWS Amplify Hosting and confirm Amazon Bedrock model access in the target region.
+This repository includes a root [`amplify.yml`](./amplify.yml) configured for Amplify Gen 2 fullstack deployment:
+- **Backend phase:** Installs dependencies (`npm ci --cache .npm --prefer-offline`) and runs `npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID` to provision Cognito, AppSync/DynamoDB, S3, and Lambda resources and generate `amplify_outputs.json`.
+- **Frontend phase:** Runs `npm run build` and publishes `dist/`.
+- **Permissions:** Attach an IAM service role with `AdministratorAccess-Amplify` (or `AmplifyBackendDeployFullAccess`) to your Amplify Hosting app in `ap-southeast-2`.
 
 ---
 
-## Troubleshooting
+## Documentation
 
-- Encountering a Windows `EPERM` / `[FailedToBundleAsset]` lock error inside `.amplify\artifacts\cdk.out` when running `npx.cmd ampx sandbox`? See [TROUBLESHOOTING.md](./TROUBLESHOOTING.md).
+- **[`PROCESS.md`](./PROCESS.md):** Phase-by-phase engineering roadmap (Phases 1–4) and post-deploy manual smoke-test checklist.
+- **[`TROUBLESHOOTING.md`](./TROUBLESHOOTING.md):** Resolution guide for Windows `EPERM` / `[FailedToBundleAsset]` file locks inside `.amplify\artifacts\cdk.out`.

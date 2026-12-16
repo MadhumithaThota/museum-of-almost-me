@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Dancing+Script:wght@500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap');
 
 :root {
   font-family: 'DM Sans', 'Segoe UI', sans-serif;
@@ -19,6 +19,7 @@
   --gold-light: #f4dfae;
   --violet: #9c79d8;
   --serif: 'Playfair Display', Georgia, serif;
+  --cursive: 'Dancing Script', 'Segoe Script', 'Apple Chancery', 'Brush Script MT', cursive;
 
   font-optical-sizing: auto;
   font-weight: 400;

@@ -1,34 +1,159 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import BrandMark from '../components/BrandMark.jsx'
 import Icon from '../components/Icon.jsx'
+import { defaultPossibilities } from '../data/alternateLives.js'
+import {
+  createSavedAction,
+  deleteSavedAction,
+  listSavedActions,
+  toggleSavedAction,
+} from '../services/museumApi.js'
 
-const actions = [
-  {
-    number: '01',
-    title: 'Start creating short films',
-    subtitle: '(this weekend!)',
-    action: 'Get Started',
-    icon: 'film',
-    accent: 'warm',
-  },
-  {
-    number: '02',
-    title: 'Explore local filmmaking communities',
-    action: 'Find Groups',
-    icon: 'globe',
-    accent: 'cyan',
-  },
-  {
-    number: '03',
-    title: 'Learn film editing with AWS Educate',
-    action: 'Start Learning',
-    icon: 'play',
-    accent: 'blue',
-  },
-]
+function PossibilitiesScreen({
+  museumData,
+  isAuthenticated,
+  onExploreAgain,
+  onBack,
+  onSavedActionsChange,
+}) {
+  const possibilities = museumData?.possibilities || defaultPossibilities
+  const actions = Array.isArray(possibilities.actions) && possibilities.actions.length > 0
+    ? possibilities.actions
+    : defaultPossibilities.actions
+  const museumId = museumData?.museumId || null
 
-function PossibilitiesScreen({ onExploreAgain, onBack }) {
-  const [savedAction, setSavedAction] = useState('')
+  const [savedActions, setSavedActions] = useState(museumData?.savedActions || [])
+  const [loadingActions, setLoadingActions] = useState(() => Boolean(museumId))
+  const [savingTitle, setSavingTitle] = useState('')
+  const [customTitle, setCustomTitle] = useState('')
+  const [actionError, setActionError] = useState('')
+  const onSavedActionsChangeRef = useRef(onSavedActionsChange)
+
+  useEffect(() => {
+    onSavedActionsChangeRef.current = onSavedActionsChange
+  }, [onSavedActionsChange])
+
+  useEffect(() => {
+    let cancelled = false
+    if (!museumId) return undefined
+
+    listSavedActions(museumId, { isAuthenticated })
+      .then((items) => {
+        if (!cancelled) {
+          setActionError('')
+          setSavedActions(items)
+          onSavedActionsChangeRef.current(items)
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setActionError(err?.message || 'Unable to load saved actions.')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingActions(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [museumId, isAuthenticated])
+
+  const syncActions = (updater) => {
+    setSavedActions((current) => {
+      const next = typeof updater === 'function' ? updater(current) : updater
+      onSavedActionsChange(next)
+      return next
+    })
+  }
+
+  const handleSaveSuggested = async (item) => {
+    if (savedActions.some((saved) => saved.title === item.title)) return
+    setActionError('')
+    setSavingTitle(item.title)
+
+    try {
+      const created = await createSavedAction(
+        {
+          museumId,
+          title: item.title,
+          subtitle: item.subtitle || '',
+          actionLabel: item.action,
+        },
+        { isAuthenticated },
+      )
+      syncActions((current) => [...current, created])
+    } catch (err) {
+      setActionError(err?.message || 'Could not save this step.')
+    } finally {
+      setSavingTitle('')
+    }
+  }
+
+  const handleAddCustom = async (event) => {
+    event.preventDefault()
+    const trimmed = customTitle.trim()
+    if (!trimmed) return
+
+    setActionError('')
+    setSavingTitle('__custom__')
+    try {
+      const created = await createSavedAction(
+        {
+          museumId,
+          title: trimmed,
+          subtitle: 'Personal step',
+          actionLabel: 'Custom',
+        },
+        { isAuthenticated },
+      )
+      syncActions((current) => [...current, created])
+      setCustomTitle('')
+    } catch (err) {
+      setActionError(err?.message || 'Could not add custom action.')
+    } finally {
+      setSavingTitle('')
+    }
+  }
+
+  const handleToggle = async (actionItem) => {
+    const nextCompleted = !actionItem.completed
+    setActionError('')
+    syncActions((current) =>
+      current.map((item) =>
+        item.id === actionItem.id ? { ...item, completed: nextCompleted } : item,
+      ),
+    )
+
+    try {
+      await toggleSavedAction(
+        { id: actionItem.id, completed: nextCompleted },
+        { isAuthenticated },
+      )
+    } catch (err) {
+      syncActions((current) =>
+        current.map((item) =>
+          item.id === actionItem.id ? { ...item, completed: !nextCompleted } : item,
+        ),
+      )
+      setActionError(err?.message || 'Could not update action status.')
+    }
+  }
+
+  const handleDelete = async (actionId) => {
+    setActionError('')
+    const previous = savedActions
+    syncActions((current) => current.filter((item) => item.id !== actionId))
+
+    try {
+      await deleteSavedAction(actionId, { isAuthenticated })
+    } catch (err) {
+      syncActions(previous)
+      setActionError(err?.message || 'Could not delete saved action.')
+    }
+  }
 
   return (
     <section className="possibilities-screen">
@@ -50,30 +175,95 @@ function PossibilitiesScreen({ onExploreAgain, onBack }) {
       <div className="possibilities-content">
         <h1>Your Present Possibilities</h1>
         <p className="possibilities-content__lead">
-          Even though you chose a different path, your dreams are still within reach!
+          {possibilities.summary || defaultPossibilities.summary}
         </p>
 
         <div className="possibility-cards">
-          {actions.map((item) => (
-            <article className={`possibility-card${savedAction === item.title ? ' is-saved' : ''}`} key={item.number}>
-              <span className={`possibility-card__icon possibility-card__icon--${item.accent}`}>
-                <Icon name={item.icon} size={22} />
-              </span>
-              <h2>{item.title}</h2>
-              {item.subtitle && <p className="possibility-card__sub">{item.subtitle}</p>}
-              <button type="button" onClick={() => setSavedAction(item.title)}>
-                <span>{savedAction === item.title ? 'Saved' : item.action}</span>
-                <Icon name={savedAction === item.title ? 'check' : 'arrow-right'} size={14} />
-              </button>
-            </article>
-          ))}
+          {actions.map((item) => {
+            const isSaved = savedActions.some((saved) => saved.title === item.title)
+            const isSaving = savingTitle === item.title
+
+            return (
+              <article className={`possibility-card${isSaved ? ' is-saved' : ''}`} key={item.number || item.title}>
+                <span className={`possibility-card__icon possibility-card__icon--${item.accent || 'warm'}`}>
+                  <Icon name={item.icon || 'sparkle'} size={22} />
+                </span>
+                <h2>{item.title}</h2>
+                {item.subtitle && <p className="possibility-card__sub">{item.subtitle}</p>}
+                <button
+                  type="button"
+                  disabled={isSaved || isSaving}
+                  onClick={() => handleSaveSuggested(item)}
+                >
+                  <span>{isSaving ? 'Saving...' : isSaved ? 'Saved' : item.action}</span>
+                  <Icon name={isSaved ? 'check' : 'arrow-right'} size={14} />
+                </button>
+              </article>
+            )
+          })}
         </div>
 
-        {savedAction && (
-          <p className="possibilities-feedback" role="status">
-            Saved &ldquo;{savedAction}&rdquo; to your next chapter.
-          </p>
-        )}
+        <section className="saved-actions-panel" aria-label="Saved next steps">
+          <div className="saved-actions-panel__header">
+            <h2>Saved Next Steps</h2>
+            <span>{savedActions.length} saved</span>
+          </div>
+
+          {actionError && (
+            <p className="saved-actions-panel__error" role="alert">{actionError}</p>
+          )}
+
+          {loadingActions ? (
+            <p className="saved-actions-panel__empty">Loading your saved steps...</p>
+          ) : savedActions.length === 0 ? (
+            <p className="saved-actions-panel__empty">
+              Save any card above or add your own step below to keep it in your collection.
+            </p>
+          ) : (
+            <ul className="saved-actions-list">
+              {savedActions.map((item) => (
+                <li className={`saved-action-row${item.completed ? ' is-complete' : ''}`} key={item.id}>
+                  <button
+                    type="button"
+                    className="saved-action-row__toggle"
+                    aria-pressed={Boolean(item.completed)}
+                    onClick={() => handleToggle(item)}
+                  >
+                    <span className="saved-action-row__check">
+                      <Icon name={item.completed ? 'check' : 'sparkle'} size={13} />
+                    </span>
+                    <span className="saved-action-row__text">
+                      <strong>{item.title}</strong>
+                      {item.subtitle && <small>{item.subtitle}</small>}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="saved-action-row__delete"
+                    aria-label={`Remove ${item.title}`}
+                    onClick={() => handleDelete(item.id)}
+                  >
+                    <Icon name="trash" size={14} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <form className="saved-actions-form" onSubmit={handleAddCustom}>
+            <input
+              type="text"
+              placeholder="Add your own step for this week..."
+              value={customTitle}
+              onChange={(event) => setCustomTitle(event.target.value)}
+              disabled={savingTitle === '__custom__'}
+            />
+            <button type="submit" disabled={savingTitle === '__custom__' || !customTitle.trim()}>
+              <Icon name="plus" size={14} />
+              <span>Add</span>
+            </button>
+          </form>
+        </section>
 
         <button className="button possibilities-restart" type="button" onClick={onExploreAgain}>
           <span>Explore Again</span>

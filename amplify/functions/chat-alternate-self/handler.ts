@@ -15,6 +15,7 @@ interface ChatEvent {
     lifeProfile?: string;
     history?: string;
     message?: string;
+    gender?: string;
   };
 }
 
@@ -26,6 +27,7 @@ interface LifeProfile {
   bio?: string;
   letter?: string;
   personaPrompt?: string;
+  gender?: string;
   memories?: Array<{ caption?: string }>;
   goals?: Array<{ title?: string; year?: string; complete?: boolean }>;
 }
@@ -56,6 +58,13 @@ export const handler: Handler<ChatEvent, string> = async (event) => {
   const rawHistory = parseJsonSafely<HistoryEntry[]>(event.arguments?.history, []);
 
   const title = profile.title ?? 'Your Alternate Self';
+  const rawGender = (event.arguments?.gender ?? profile.gender)?.trim().toLowerCase();
+  const userGender = rawGender === 'female' ? 'Female' : rawGender === 'male' ? 'Male' : '';
+  const genderGuidance =
+    userGender
+      ? `- User Identity: The user's own gender is ${userGender}. Because you are a parallel version of the user, speak from that lived ${userGender.toLowerCase()} perspective with matching pronouns and voice, without letting gender steer or limit your career story.`
+      : '- Perspective: No gender is set; keep your voice and self-references gender-neutral.';
+
   const memoryCaptions = (profile.memories ?? [])
     .map((item) => item.caption)
     .filter(Boolean)
@@ -68,6 +77,7 @@ export const handler: Handler<ChatEvent, string> = async (event) => {
   const systemPrompt = `You are "${title}" inside The Museum of Almost Me — an alternate version of the user who lived the path they almost took.
 Respond warmly, thoughtfully, and authentically in first person ("I"), speaking directly to the user ("you") like a reflective, encouraging parallel version of themselves.
 Keep replies conversational and concise (2-4 sentences), grounded in these details of your life:
+${genderGuidance}
 - Subtitle: ${profile.subtitle ?? ''}
 - Location & Era: ${profile.location ?? ''} (${profile.year ?? ''})
 - Bio: ${profile.bio ?? ''}

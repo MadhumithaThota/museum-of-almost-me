@@ -1,6 +1,7 @@
+import AccountBar from '../components/AccountBar.jsx'
 import BrandMark from '../components/BrandMark.jsx'
 import Icon from '../components/Icon.jsx'
-import { alternateLives } from '../data/alternateLives.js'
+import { defaultButterflyEffect, formatPersonalizedLetter } from '../data/alternateLives.js'
 
 const galleryTabs = [
   { id: 'lives', label: 'My Alternate Lives', icon: 'star' },
@@ -9,9 +10,25 @@ const galleryTabs = [
   { id: 'possibilities', label: 'My Possibilities', icon: 'sparkle' },
 ]
 
-function GalleryScreen({ activeTab, onTabChange, onSelectLife, onBack, onPossibilities }) {
+function GalleryScreen({
+  museumData,
+  activeTab,
+  onTabChange,
+  onSelectLife,
+  onBack,
+  onPossibilities,
+  user,
+  onOpenAuth,
+  onSignOut,
+}) {
+  const lives = museumData?.alternateLives || []
+  const butterflySteps =
+    Array.isArray(museumData?.butterflyEffect) && museumData.butterflyEffect.length > 0
+      ? museumData.butterflyEffect
+      : defaultButterflyEffect
+
   return (
-    <section className="gallery-screen">
+    <section className={`gallery-screen gallery-screen--${activeTab}`}>
       <header className="gallery-topbar">
         <BrandMark />
 
@@ -40,25 +57,35 @@ function GalleryScreen({ activeTab, onTabChange, onSelectLife, onBack, onPossibi
           >
             <Icon name="arrow-left" size={15} />
           </button>
-          <span className="gallery-avatar" aria-hidden="true">Y</span>
+          <AccountBar user={user} onOpenAuth={onOpenAuth} onSignOut={onSignOut} />
         </div>
       </header>
 
       {activeTab === 'lives' && (
         <div className="gallery-stage">
           <h1 className="gallery-stage__title">Choose a life path to explore</h1>
-          <div className="exhibit-grid">
-            {alternateLives.map((life) => (
-              <article className="exhibit-card" key={life.id}>
-                <h2>{life.title}</h2>
-                <p>{life.tagline}</p>
-                <button className="exhibit-card__btn" type="button" onClick={() => onSelectLife(life)}>
-                  <span>Explore</span>
-                  <Icon name="arrow-right" size={14} />
-                </button>
-              </article>
-            ))}
-          </div>
+          {lives.length === 0 ? (
+            <div className="gallery-empty">
+              <p>No alternate life paths are loaded yet.</p>
+              <button className="exhibit-card__btn" type="button" onClick={onBack}>
+                <span>Create an Exhibition</span>
+                <Icon name="arrow-right" size={14} />
+              </button>
+            </div>
+          ) : (
+            <div className="exhibit-grid">
+              {lives.map((life) => (
+                <article className="exhibit-card" key={life.id}>
+                  <h2>{life.title}</h2>
+                  <p>{life.tagline}</p>
+                  <button className="exhibit-card__btn" type="button" onClick={() => onSelectLife(life)}>
+                    <span>Explore</span>
+                    <Icon name="arrow-right" size={14} />
+                  </button>
+                </article>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -68,16 +95,23 @@ function GalleryScreen({ activeTab, onTabChange, onSelectLife, onBack, onPossibi
             <h2>Letters from the lives you almost lived.</h2>
             <p>Each one has something only you might need to hear.</p>
           </div>
-          <div className="letter-preview-grid">
-            {alternateLives.map((life) => (
-              <button className="letter-preview" key={life.id} type="button" onClick={() => onSelectLife(life, 'letter')}>
-                <span className="letter-preview__from">A LETTER FROM</span>
-                <strong>{life.title}</strong>
-                <span className="letter-preview__excerpt">“{life.letter.slice(0, 96)}...”</span>
-                <span className="letter-preview__open">Open letter <Icon name="arrow-up-right" size={15} /></span>
-              </button>
-            ))}
-          </div>
+          {lives.length === 0 ? (
+            <p className="gallery-empty">No letters available yet.</p>
+          ) : (
+            <div className="letter-preview-grid">
+              {lives.map((life) => {
+                const previewLetter = formatPersonalizedLetter(life, user)
+                return (
+                  <button className="letter-preview" key={life.id} type="button" onClick={() => onSelectLife(life, 'letter')}>
+                    <span className="letter-preview__from">A LETTER FROM</span>
+                    <strong>{life.title}</strong>
+                    <span className="letter-preview__excerpt">“{previewLetter.salutation} {previewLetter.body.slice(0, 88)}...”</span>
+                    <span className="letter-preview__open">Open letter <Icon name="arrow-up-right" size={15} /></span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -88,11 +122,18 @@ function GalleryScreen({ activeTab, onTabChange, onSelectLife, onBack, onPossibi
             <p>In every life, a small moment changes the shape of everything that follows.</p>
           </div>
           <div className="butterfly-timeline">
-            <article><span>THE MOMENT</span><strong>You said yes to the unfamiliar.</strong><p>A new city, a borrowed camera, a question you couldn&apos;t stop asking.</p></article>
-            <span className="butterfly-timeline__stem" aria-hidden="true" />
-            <article><span>THE RIPPLE</span><strong>Someone else saw a door open.</strong><p>A stranger became a collaborator. An idea became a story worth sharing.</p></article>
-            <span className="butterfly-timeline__stem" aria-hidden="true" />
-            <article><span>THE ECHO</span><strong>The world grew by one possibility.</strong><p>Not every beginning is loud. Some change everything quietly.</p></article>
+            {butterflySteps.map((step, index) => (
+              <div className="butterfly-timeline__item" key={`${step.stage}-${index}`}>
+                <article className="butterfly-step-card">
+                  <span className="butterfly-step-card__stage">{step.stage}</span>
+                  <strong className="butterfly-step-card__title">{step.title}</strong>
+                  <p className="butterfly-step-card__desc">{step.description}</p>
+                </article>
+                {index < butterflySteps.length - 1 && (
+                  <span className="butterfly-timeline__stem" aria-hidden="true" />
+                )}
+              </div>
+            ))}
           </div>
         </div>
       )}

@@ -4,11 +4,18 @@ import {
 } from '@aws-sdk/client-bedrock-runtime';
 import type { Handler } from 'aws-lambda';
 
-const EXHIBIT_IMAGES = [
-  '/backgrounds/05-exhibit-default.webp',
-  '/backgrounds/04-gallery-hall.webp',
-  '/backgrounds/02-story-input.webp',
-] as const;
+const SCENE_THEME_MAP = {
+  creator: '/backgrounds/05-creator.webp',
+  explorer: '/backgrounds/05-explorer.webp',
+  researcher: '/backgrounds/05-researcher.webp',
+  director: '/backgrounds/05-director.webp',
+  musician: '/backgrounds/05-musician.webp',
+  community: '/backgrounds/05-community.webp',
+  culinary: '/backgrounds/05-culinary.webp',
+  gallery: '/backgrounds/05-default.webp',
+} as const;
+
+type SceneTheme = keyof typeof SCENE_THEME_MAP;
 
 const MEMORY_THUMBNAIL_SETS = [
   [
@@ -21,7 +28,7 @@ const MEMORY_THUMBNAIL_SETS = [
     '/backgrounds/01-landing.webp',
     '/backgrounds/06-possibilities.webp',
     '/backgrounds/03-generation-portal.webp',
-    '/backgrounds/05-exhibit-default.webp',
+    '/backgrounds/05-director.webp',
   ],
   [
     '/backgrounds/03-generation-portal.webp',
@@ -42,6 +49,7 @@ const bedrock = new BedrockRuntimeClient({
 interface GenerateMuseumEvent {
   arguments?: {
     story?: string;
+    gender?: string;
   };
 }
 
@@ -61,6 +69,7 @@ interface RawAlternateLife {
   title?: string;
   tagline?: string;
   subtitle?: string;
+  sceneTheme?: string;
   image?: string;
   location?: string;
   year?: string;
@@ -118,6 +127,76 @@ function slugify(value: string, fallback: string): string {
   return slug || fallback;
 }
 
+function inferSceneTheme(life: RawAlternateLife): SceneTheme {
+  const explicit = life.sceneTheme?.trim().toLowerCase() as SceneTheme | undefined;
+  if (explicit && explicit in SCENE_THEME_MAP) {
+    return explicit;
+  }
+
+  const primaryText = [life.title, life.tagline, life.subtitle]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  const fullText = [primaryText, life.bio]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  if (
+    /\b(batsm[ae]n|cricketer?|footballer|soccer|rac(?:er|ing)|motorsport|athlete|olympian|pilot|aviator|astronaut|cosmonaut|lawyer|attorney|barrister|judge|finance|banker|trader)\b/.test(
+      primaryText,
+    )
+  ) {
+    return 'gallery';
+  }
+
+  const matchTheme = (text: string): SceneTheme | null => {
+    if (
+      /\b(filmmaker|cinema maker|cinematographer|screenwriter|video producer)\b/.test(text) ||
+      (/\bdirector\b/.test(text) && /\b(film|cinema|movie|screenwrit|video|documentary)\b/.test(text))
+    ) {
+      return 'director';
+    }
+    if (/\b(musician|singer|composer|instrumentalist|vocalist|audio producer|sound architect|dj)\b/.test(text)) {
+      return 'musician';
+    }
+    if (/\b(chef|baker|restaurateur|barista|culinary artist|vintner|winemaker|sommelier)\b/.test(text)) {
+      return 'culinary';
+    }
+    if (
+      /\b(teacher|educator|mentor|social worker|civic organizer|civic leader|nonprofit organizer|community organizer|community leader)\b/.test(
+        text,
+      )
+    ) {
+      return 'community';
+    }
+    if (
+      /\b(scientist|researcher|astronomer|doctor|physician|surgeon|medical researcher|lab engineer|historian|scholar|professor|academic)\b/.test(
+        text,
+      )
+    ) {
+      return 'researcher';
+    }
+    if (
+      /\b(architect|visual artist|painter|illustrator|sculptor|designer|software builder|indie founder|founder|writer|author|novelist)\b/.test(
+        text,
+      )
+    ) {
+      return 'creator';
+    }
+    if (
+      /\b(traveler|traveller|mountaineer|adventure photographer|field photographer|wildlife conservationist|sailor|field explorer|explorer)\b/.test(
+        text,
+      )
+    ) {
+      return 'explorer';
+    }
+    return null;
+  };
+
+  return matchTheme(primaryText) ?? matchTheme(fullText) ?? 'gallery';
+}
+
 function normalizePayload(raw: RawMuseumPayload) {
   const rawLives = Array.isArray(raw.alternateLives) ? raw.alternateLives.slice(0, 3) : [];
   if (rawLives.length < 3) {
@@ -146,12 +225,15 @@ function normalizePayload(raw: RawMuseumPayload) {
       };
     });
 
+    const sceneTheme = inferSceneTheme(life);
+
     return {
       id: slugify(life.id ?? title, `life-${index + 1}`),
       title,
       tagline: life.tagline?.trim() || 'A road less traveled.',
       subtitle: life.subtitle?.trim() || 'An alternate chapter.',
-      image: EXHIBIT_IMAGES[index],
+      sceneTheme,
+      image: SCENE_THEME_MAP[sceneTheme],
       location: life.location?.trim() || 'Somewhere familiar',
       year: life.year?.trim() || '2015 — now',
       bio: life.bio?.trim() || 'A life shaped by a single brave turning point.',
@@ -218,6 +300,13 @@ export const handler: Handler<GenerateMuseumEvent, string> = async (event) => {
     throw new Error('Story is required.');
   }
 
+  const rawGender = event.arguments?.gender?.trim().toLowerCase();
+  const userGender = rawGender === 'female' ? 'Female' : rawGender === 'male' ? 'Male' : '';
+  const perspectiveRule =
+    userGender
+      ? `The user's own gender is "${userGender}". Because each alternate self is another version of the user, write the first-person letter, biography ("bio"), key "memories", and "personaPrompt" using natural ${userGender === 'Female' ? 'female (she/her)' : 'male (he/him)'} voice, pronouns, and lived perspective. NEVER steer career choices, ambitions, or "sceneTheme" room backgrounds based on gender—keep all careers and "sceneTheme" selections driven strictly by the user's dream text.`
+      : `No user gender is specified (guest user): keep the alternate self's first-person letter, biography ("bio"), key "memories", and "personaPrompt" gender-neutral without assuming he or she.`;
+
   const modelId = process.env.BEDROCK_MODEL_ID ?? 'apac.amazon.nova-pro-v1:0';
 
   const systemPrompt = `You are the curator of "The Museum of Almost Me", an empathetic interactive virtual museum.
@@ -231,7 +320,7 @@ The JSON object MUST have this exact structure:
       "title": "The ...",
       "tagline": "3-5 word poetic motto.",
       "subtitle": "Short italic subtitle.",
-      "image": "/backgrounds/05-exhibit-default.webp",
+      "sceneTheme": "gallery",
       "location": "City, Country",
       "year": "YYYY — now",
       "bio": "2-3 evocative sentences in second person ('you').",
@@ -268,8 +357,18 @@ The JSON object MUST have this exact structure:
 
 Rules:
 - alternateLives MUST have exactly 3 distinct, creative paths inspired by the user's story (one directly pursuing the dream, one unexpected adjacent creative/adventurous path, and one blending their actual path with the dream).
-- For alternateLives[0].image use "/backgrounds/05-exhibit-default.webp", for [1] use "/backgrounds/04-gallery-hall.webp", for [2] use "/backgrounds/02-story-input.webp".
-- Use only local /backgrounds/*.webp paths for images.
+- Classify "sceneTheme" strictly by the persona's ACTUAL profession or lifestyle—ignore poetic metaphors (for example, "a new canvas", "stroke of brilliance", or "on the pitch" for a cricketer must NEVER map to "creator" or "musician"):
+  - "director": Filmmakers, cinema makers, directors, cinematographers, screenwriters, video producers.
+  - "creator": Architects, visual artists, painters, illustrators, designers, software builders, indie founders, writers.
+  - "musician": Musicians, singers, composers, instrumentalists, audio producers, DJs.
+  - "explorer": Travelers, mountaineers, adventure photographers, wildlife conservationists, sailors, field explorers.
+  - "researcher": Scientists, astronomers, doctors, medical researchers, lab engineers, historians, academic scholars.
+  - "culinary": Chefs, bakers, restaurateurs, baristas, culinary artists, vintners.
+  - "community": Teachers, educators, mentors, social workers, civic/nonprofit organizers, community leaders.
+  - "gallery": Default for every other path not listed above—including sports and athletes (cricketers, batsmen, footballers, racers), pilots, astronauts, lawyers, finance, and general or mixed lives.
+- ${perspectiveRule}
+- Use distinct "sceneTheme" values across the 3 rooms when the paths belong to different domains above; otherwise use "gallery" whenever a path falls outside those 7 domains.
+- Use only local /backgrounds/*.webp paths for memory images.
 - icons must be one of: "film", "globe", "play", "sparkle", "compass".
 - accents must be one of: "warm", "cyan", "blue".`;
 
@@ -280,7 +379,11 @@ Rules:
       messages: [
         {
           role: 'user',
-          content: [{ text: `User story:\n${story.slice(0, 600)}` }],
+          content: [
+            {
+              text: `${userGender ? `User gender: ${userGender}\n` : ''}User story:\n${story.slice(0, 600)}`,
+            },
+          ],
         },
       ],
       inferenceConfig: {
