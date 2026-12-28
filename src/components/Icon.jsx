@@ -24,6 +24,7 @@ const iconPaths = {
     'M8 21h8m-4-4v4M7 4h10v5a5 5 0 0 1-10 0V4ZM7 7H4v2a4 4 0 0 0 4 4m9-6h3v2a4 4 0 0 1-4 4',
   film: 'M4 4h16v16H4zM4 8h16M8 4v4m8-4v4m-8 4v8m8-8v8',
   clock: 'M12 8v4l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  book: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21V5.5Zm0 0V21m4-14h8m-8 4h8',
   check: 'm5 12 4 4L19 6',
   plus: 'M12 5v14M5 12h14',
   trash: 'M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14',

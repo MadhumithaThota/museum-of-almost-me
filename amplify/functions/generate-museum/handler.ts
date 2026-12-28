@@ -3,6 +3,7 @@ import {
   ConverseCommand,
 } from '@aws-sdk/client-bedrock-runtime';
 import type { Handler } from 'aws-lambda';
+import { evaluateAndImprove } from './evaluation';
 
 const SCENE_THEME_MAP = {
   creator: '/backgrounds/05-creator.webp',
@@ -401,5 +402,12 @@ Rules:
   }
 
   const parsed = JSON.parse(extractJsonObject(responseText)) as RawMuseumPayload;
-  return JSON.stringify(normalizePayload(parsed));
+  const normalized = normalizePayload(parsed);
+  const evaluationResult = await evaluateAndImprove(
+    bedrock,
+    modelId,
+    story,
+    normalized.alternateLives,
+  );
+  return JSON.stringify({ ...normalized, alternateLives: evaluationResult.lives, evaluation: evaluationResult.evaluation });
 };

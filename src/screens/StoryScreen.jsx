@@ -35,6 +35,8 @@ function StoryScreen({
   museumsError,
   openingMuseumId,
   onOpenSavedMuseum,
+  generationJobId = '',
+  onResumeGeneration,
 }) {
   const [focused, setFocused] = useState(false)
   const showSavedMuseums =
@@ -65,6 +67,7 @@ function StoryScreen({
       </header>
 
       <div className="story-workspace">
+        {generationJobId && <aside className="generation-resume-banner"><span>A museum is still being created in the background.</span><button type="button" onClick={onResumeGeneration}>Check its progress <Icon name="arrow-right" size={14} /></button></aside>}
         {showSavedMuseums && (
           <aside className="saved-museums" aria-label="Your past exhibitions">
             <div className="saved-museums__header">

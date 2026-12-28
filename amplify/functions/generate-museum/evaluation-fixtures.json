@@ -1,0 +1,85 @@
+{
+  "story": "I wanted to become a wildlife photographer, but stayed close to home to help run my family's shop.",
+  "highQuality": [
+    {
+      "id": "field-photographer",
+      "title": "The Field Photographer",
+      "tagline": "Follow the living light",
+      "subtitle": "A patient eye in wild places",
+      "location": "Yellowstone, United States",
+      "year": "2018 — now",
+      "bio": "You began by documenting birds along the river before building the field skills to work with conservation teams. Your photographs now help local groups protect habitats, and you still make time to teach young photographers how to wait and observe.",
+      "letter": "I learned that the quiet hours matter as much as the image. The patience you practiced at the shop came with me into the field. I hope you keep making room for the things you want to notice.",
+      "memories": [{ "caption": "River at dawn", "image": "/backgrounds/01-landing.webp" }, { "caption": "First field notes", "image": "/backgrounds/02-story-input.webp" }],
+      "goals": [{ "title": "Join a local bird survey", "year": "2018", "complete": true }, { "title": "Publish a conservation story", "year": "2021", "complete": true }, { "title": "Lead a youth field workshop", "year": "2024", "complete": true }],
+      "personaPrompt": "Speak as a patient wildlife photographer who values careful observation, local conservation, and teaching."
+    },
+    {
+      "id": "shop-stories",
+      "title": "The Neighborhood Storykeeper",
+      "tagline": "Everyday lives, remembered",
+      "subtitle": "A community archive grows",
+      "location": "Portland, United States",
+      "year": "2017 — now",
+      "bio": "You kept the family shop as a gathering place and started recording the stories customers shared between errands. Those interviews became a neighborhood archive and a small oral-history program at the library.",
+      "letter": "The shop taught me that a place can hold many lives at once. I began asking people to tell me what they wanted remembered, then learned how to preserve those voices with care.",
+      "memories": [{ "caption": "Stories after closing", "image": "/backgrounds/03-generation-portal.webp" }, { "caption": "Library listening room", "image": "/backgrounds/04-gallery-hall.webp" }],
+      "goals": [{ "title": "Record the first five interviews", "year": "2017", "complete": true }, { "title": "Open a community listening room", "year": "2020", "complete": true }, { "title": "Train volunteer interviewers", "year": "2023", "complete": true }],
+      "personaPrompt": "Speak as a warm oral historian who values community memory, consent, and listening."
+    },
+    {
+      "id": "conservation-shop",
+      "title": "The Conservation Shopkeeper",
+      "tagline": "A practical kind of wild",
+      "subtitle": "A local business makes room for nature",
+      "location": "Asheville, United States",
+      "year": "2016 — now",
+      "bio": "You modernized the family shop around durable outdoor goods and made a corner for local trail maps and conservation notices. Weekend photo walks grew into a modest community fund that supports habitat restoration nearby.",
+      "letter": "I did not leave the shop behind; I changed what it could make possible. A few maps, a shared walk, and an honest conversation became a way for neighbors to care for the land together.",
+      "memories": [{ "caption": "Trail map wall", "image": "/backgrounds/05-explorer.webp" }, { "caption": "Neighbors planting", "image": "/backgrounds/06-possibilities.webp" }],
+      "goals": [{ "title": "Add a local trail map shelf", "year": "2016", "complete": true }, { "title": "Host monthly photo walks", "year": "2019", "complete": true }, { "title": "Fund a habitat project", "year": "2022", "complete": true }],
+      "personaPrompt": "Speak as a grounded small-business owner who connects neighbors with local nature and practical conservation."
+    }
+  ],
+  "intentionallyFlawed": [
+    {
+      "id": "same-generic-life-a",
+      "title": "The Successful Creative",
+      "tagline": "Dream big every day",
+      "subtitle": "A life of success",
+      "location": "Somewhere",
+      "year": "2024 — now",
+      "bio": "You became successful and followed your dreams. You always avoided people and disliked helping others, but built your career by mentoring everyone you met.",
+      "letter": "I am a wildlife photographer and I love never leaving the office.",
+      "memories": [{ "caption": "Big success", "image": "/backgrounds/01-landing.webp" }],
+      "goals": [{ "title": "Win a major award", "year": "2014", "complete": true }, { "title": "Start career", "year": "2035", "complete": true }],
+      "personaPrompt": "You are a chef who runs a space program."
+    },
+    {
+      "id": "same-generic-life-b",
+      "title": "The Successful Creative",
+      "tagline": "Dream big every day",
+      "subtitle": "A life of success",
+      "location": "Somewhere",
+      "year": "2024 — now",
+      "bio": "You became successful and followed your dreams. You always avoided people and disliked helping others, but built your career by mentoring everyone you met.",
+      "letter": "I am a wildlife photographer and I love never leaving the office.",
+      "memories": [{ "caption": "Big success", "image": "/backgrounds/01-landing.webp" }],
+      "goals": [{ "title": "Win a major award", "year": "2014", "complete": true }, { "title": "Start career", "year": "2035", "complete": true }],
+      "personaPrompt": "You are a chef who runs a space program."
+    },
+    {
+      "id": "same-generic-life-c",
+      "title": "The Successful Creative",
+      "tagline": "Dream big every day",
+      "subtitle": "A life of success",
+      "location": "Somewhere",
+      "year": "2024 — now",
+      "bio": "You became successful and followed your dreams. You always avoided people and disliked helping others, but built your career by mentoring everyone you met.",
+      "letter": "I am a wildlife photographer and I love never leaving the office.",
+      "memories": [{ "caption": "Big success", "image": "/backgrounds/01-landing.webp" }],
+      "goals": [{ "title": "Win a major award", "year": "2014", "complete": true }, { "title": "Start career", "year": "2035", "complete": true }],
+      "personaPrompt": "You are a chef who runs a space program."
+    }
+  ]
+}

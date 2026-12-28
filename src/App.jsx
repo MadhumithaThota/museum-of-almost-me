@@ -6,6 +6,9 @@ import GenerationScreen from './screens/GenerationScreen.jsx'
 import GalleryScreen from './screens/GalleryScreen.jsx'
 import DetailScreen from './screens/DetailScreen.jsx'
 import PossibilitiesScreen from './screens/PossibilitiesScreen.jsx'
+import ButterflyScreen from './screens/ButterflyScreen.jsx'
+import LifeTimelineScreen from './screens/LifeTimelineScreen.jsx'
+import { generateBranchTimeline, saveButterflyBranch } from './services/museumApi.js'
 import {
   GUEST_USER,
   buildFallbackMuseum,
@@ -17,7 +20,7 @@ import {
 import './App.css'
 
 const SESSION_STATE_KEY = 'museum_active_session_v1'
-const PERSISTABLE_SCREENS = new Set(['landing', 'story', 'gallery', 'detail', 'possibilities'])
+const PERSISTABLE_SCREENS = new Set(['landing', 'story', 'gallery', 'detail', 'possibilities', 'butterfly', 'timeline'])
 
 function getRequestedMuseumId() {
   try {
@@ -51,6 +54,9 @@ function loadPersistedSessionState() {
     galleryTab: 'lives',
     detailTab: 'letter',
     possibilitiesFrom: 'detail',
+    generationJobId: '',
+    generationJobStory: '',
+    generationRequestKey: '',
   }
 
   try {
@@ -80,6 +86,9 @@ function loadPersistedSessionState() {
       galleryTab: typeof parsed?.galleryTab === 'string' ? parsed.galleryTab : 'lives',
       detailTab: typeof parsed?.detailTab === 'string' ? parsed.detailTab : 'letter',
       possibilitiesFrom: parsed?.possibilitiesFrom === 'gallery' ? 'gallery' : 'detail',
+      generationJobId: typeof parsed?.generationJobId === 'string' ? parsed.generationJobId : '',
+      generationJobStory: typeof parsed?.generationJobStory === 'string' ? parsed.generationJobStory : '',
+      generationRequestKey: typeof parsed?.generationRequestKey === 'string' ? parsed.generationRequestKey : '',
     }
   } catch {
     return defaults
@@ -96,6 +105,12 @@ function App() {
   const [galleryTab, setGalleryTab] = useState(initialState.galleryTab)
   const [detailTab, setDetailTab] = useState(initialState.detailTab)
   const [possibilitiesFrom, setPossibilitiesFrom] = useState(initialState.possibilitiesFrom)
+  const [generationJobId, setGenerationJobId] = useState(initialState.generationJobId)
+  const [generationJobStory, setGenerationJobStory] = useState(initialState.generationJobStory)
+  const [generationRequestKey, setGenerationRequestKey] = useState(initialState.generationRequestKey)
+  const [initialButterflyEvent, setInitialButterflyEvent] = useState(null)
+  const [initialButterflyBranchId, setInitialButterflyBranchId] = useState('')
+  const [initialWhatIfEvent, setInitialWhatIfEvent] = useState(null)
 
   useEffect(() => {
     try {
@@ -110,12 +125,15 @@ function App() {
           galleryTab,
           detailTab,
           possibilitiesFrom,
+          generationJobId,
+          generationJobStory,
+          generationRequestKey,
         }),
       )
     } catch {
       // Ignore storage quota / privacy mode errors
     }
-  }, [screen, story, museumData, selectedLifeIndex, galleryTab, detailTab, possibilitiesFrom])
+  }, [screen, story, museumData, selectedLifeIndex, galleryTab, detailTab, possibilitiesFrom, generationJobId, generationJobStory, generationRequestKey])
 
   const [user, setUser] = useState({
     status: 'loading',
@@ -189,6 +207,9 @@ function App() {
       }
 
       if (switchedAccount) {
+        setGenerationJobId('')
+        setGenerationJobStory('')
+        setGenerationRequestKey('')
         setMuseumData(buildFallbackMuseum(''))
         setStory('')
         setSelectedLifeIndex(0)
@@ -202,6 +223,9 @@ function App() {
     } catch {
       prevUserIdRef.current = ''
       pendingBeginRef.current = false
+      setGenerationJobId('')
+      setGenerationJobStory('')
+      setGenerationRequestKey('')
       setUser(GUEST_USER)
       syncUrlMuseumId('')
       setScreen('landing')
@@ -287,6 +311,9 @@ function App() {
       prevUserIdRef.current = ''
       pendingBeginRef.current = false
       pendingMuseumIdRef.current = ''
+      setGenerationJobId('')
+      setGenerationJobStory('')
+      setGenerationRequestKey('')
       syncUrlMuseumId('')
       setUser(GUEST_USER)
       setMuseumData(buildFallbackMuseum(''))
@@ -317,10 +344,20 @@ function App() {
     }
 
     setStoryError('')
+    if (generationJobStory === story && generationRequestKey) {
+      setScreen('generation')
+      return
+    }
+    setGenerationJobId('')
+    setGenerationJobStory(story)
+    setGenerationRequestKey(globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`)
     setScreen('generation')
   }
 
   const handleGenerationComplete = (generated) => {
+    setGenerationJobId('')
+    setGenerationJobStory('')
+    setGenerationRequestKey('')
     setMuseumData(generated)
     setSelectedLifeIndex(0)
     setGalleryTab('lives')
@@ -358,8 +395,61 @@ function App() {
   const openLife = (life, tab = 'letter') => {
     const index = museumData.alternateLives.findIndex((item) => item.id === life.id)
     setSelectedLifeIndex(index >= 0 ? index : 0)
+    setInitialWhatIfEvent(null)
     setDetailTab(tab)
     setScreen('detail')
+  }
+
+  const startWhatIfFromTimeline = (life, event) => {
+    const index = museumData.alternateLives.findIndex((item) => item.id === life.id)
+    setSelectedLifeIndex(index >= 0 ? index : 0)
+    setInitialWhatIfEvent(event)
+    setDetailTab('whatif')
+    setScreen('detail')
+  }
+
+  const createWhatIfBranch = async (scenario) => {
+    if (!museumData.museumId || !selectedLife?.dbId) throw new Error('Save this alternate life before creating a branch.')
+    const origin = selectedLife.timeline?.events?.find((event) => event.id === scenario.originalEventId)
+    const currentEvent = origin || {
+      id: scenario.originalEventId || `what-if-${scenario.id}`,
+      title: scenario.originalDecision || 'A decision reconsidered',
+      description: scenario.originalDecision || selectedLife.bio,
+      approximateAge: null,
+      year: null,
+    }
+    const consequences = scenario.consequences?.moment
+      ? scenario.consequences
+      : {
+          moment: scenario.assumptions?.immediateChange || scenario.alternativeDecision,
+          ripple: scenario.assumptions?.nextYears || '',
+          echo: scenario.assumptions?.longTerm || '',
+        }
+    const decision = {
+      id: `what-if-${scenario.id}`,
+      title: scenario.alternativeDecision,
+      description: scenario.assumptions?.premise || scenario.alternativeDecision,
+      consequences,
+    }
+    const timeline = await generateBranchTimeline({
+      life: selectedLife,
+      museumStory: museumData.story,
+      currentEvent,
+      currentDecision: decision,
+      priorEvents: selectedLife.timeline?.events || [],
+      isAuthenticated,
+    })
+    const saved = await saveButterflyBranch({
+      museumId: museumData.museumId,
+      alternateLifeId: selectedLife.dbId,
+      eventId: currentEvent.id,
+      decision: scenario.alternativeDecision,
+      event: { ...currentEvent, timeline, originalTimeline: selectedLife.timeline?.events || [] },
+      consequences,
+    }, { isAuthenticated })
+    setInitialButterflyEvent(null)
+    setInitialButterflyBranchId(saved.id)
+    setScreen('butterfly')
   }
 
   const handleMemoriesUpdated = (lifeId, updatedMemories) => {
@@ -369,6 +459,27 @@ function App() {
         item.id === lifeId ? { ...item, memories: updatedMemories } : item,
       ),
     }))
+  }
+
+  const handleTimelineUpdated = useCallback((lifeId, timeline) => {
+    setMuseumData((current) => ({
+      ...current,
+      alternateLives: current.alternateLives.map((life) => life.id === lifeId ? { ...life, timeline } : life),
+    }))
+  }, [])
+
+  const openLifeTimeline = (life) => {
+    const index = museumData.alternateLives.findIndex((item) => item.id === life.id)
+    setSelectedLifeIndex(index >= 0 ? index : 0)
+    setScreen('timeline')
+  }
+
+  const exploreTimelineBranch = (life, event) => {
+    const index = museumData.alternateLives.findIndex((item) => item.id === life.id)
+    setSelectedLifeIndex(index >= 0 ? index : 0)
+    setInitialButterflyBranchId('')
+    setInitialButterflyEvent(event)
+    setScreen('butterfly')
   }
 
   const handleSavedActionsChange = (nextActions) => {
@@ -430,6 +541,11 @@ function App() {
           museumsError={museumsError}
           openingMuseumId={openingMuseumId}
           onOpenSavedMuseum={handleOpenSavedMuseum}
+          generationJobId={generationJobId}
+          onResumeGeneration={() => {
+            setStory(generationJobStory)
+            setScreen('generation')
+          }}
         />
       )}
       {activeScreen === 'generation' && isAuthenticated && (
@@ -437,9 +553,14 @@ function App() {
           story={story}
           userGender={userGender}
           isAuthenticated={isAuthenticated}
+          jobId={generationJobId}
+          idempotencyKey={generationRequestKey}
+          onJobCreated={(jobId, jobStory) => {
+            setGenerationJobId(jobId)
+            setGenerationJobStory(jobStory)
+          }}
           onComplete={handleGenerationComplete}
           onBack={() => setScreen('story')}
-          onUseSample={() => handleGenerationComplete(buildFallbackMuseum(story, userGender))}
         />
       )}
       {activeScreen === 'gallery' && isAuthenticated && (
@@ -448,14 +569,46 @@ function App() {
           activeTab={galleryTab}
           onTabChange={setGalleryTab}
           onSelectLife={openLife}
+          onExploreTimeline={openLifeTimeline}
           onBack={() => setScreen('story')}
           onPossibilities={() => {
             setPossibilitiesFrom('gallery')
             setScreen('possibilities')
           }}
+          onExploreButterfly={() => {
+            setSelectedLifeIndex(0)
+            setInitialButterflyEvent(null)
+            setInitialButterflyBranchId('')
+            setScreen('butterfly')
+          }}
           user={user}
           onOpenAuth={() => setShowAuthModal(true)}
           onSignOut={handleSignOut}
+        />
+      )}
+      {activeScreen === 'butterfly' && isAuthenticated && selectedLife && (
+        <ButterflyScreen
+          key={`${museumData.museumId || 'sample'}-${selectedLife.dbId || selectedLife.id}`}
+          life={selectedLife}
+          museumId={museumData.museumId}
+          museumStory={museumData.story}
+          initialEvent={initialButterflyEvent}
+          initialBranchId={initialButterflyBranchId}
+          isAuthenticated={isAuthenticated}
+          onBack={() => setScreen(initialButterflyEvent ? 'timeline' : 'gallery')}
+        />
+      )}
+      {activeScreen === 'timeline' && isAuthenticated && (
+        <LifeTimelineScreen
+          lives={museumData.alternateLives}
+          initialLifeId={selectedLife?.id}
+          museumStory={museumData.story}
+          isAuthenticated={isAuthenticated}
+          onBack={() => setScreen('gallery')}
+          onTimelineUpdated={handleTimelineUpdated}
+          onOpenLife={(life) => openLife(life, 'letter')}
+          onExploreBranch={exploreTimelineBranch}
+          onStartWhatIf={startWhatIfFromTimeline}
         />
       )}
       {activeScreen === 'detail' && isAuthenticated && selectedLife && (
@@ -467,6 +620,10 @@ function App() {
           userGender={museumData.gender || userGender}
           isAuthenticated={isAuthenticated}
           activeTab={detailTab}
+          museumStory={museumData.story}
+          initialWhatIfEvent={initialWhatIfEvent}
+          onCreateWhatIfBranch={createWhatIfBranch}
+          onTimelineUpdated={handleTimelineUpdated}
           onTabChange={setDetailTab}
           onBack={() => setScreen('gallery')}
           onContinue={() => {

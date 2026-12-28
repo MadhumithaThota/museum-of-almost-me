@@ -7,10 +7,14 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
+    "test:evaluation": "tsx --test amplify/functions/generate-museum/evaluation.test.ts amplify/functions/chat-what-if/handler.test.ts amplify/functions/generation-jobs/handler.test.ts amplify/functions/generation-pipeline/handler.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.1189.0",
+    "@aws-sdk/client-dynamodb": "^3.1197.0",
+    "@aws-sdk/client-sfn": "^3.1191.0",
+    "@aws-sdk/lib-dynamodb": "^3.1197.0",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "aws-amplify": "^6.22.2",

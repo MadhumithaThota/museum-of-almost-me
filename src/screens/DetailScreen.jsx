@@ -1,22 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
 import BrandMark from '../components/BrandMark.jsx'
 import Icon from '../components/Icon.jsx'
+import WhatIfPanel from '../components/WhatIfPanel.jsx'
 import { formatPersonalizedLetter, resolveLifeBackground } from '../data/alternateLives.js'
 import {
   fetchChatHistory,
   sendAlternateSelfMessage,
   uploadExhibitMemory,
+  clearPersonaMemories,
+  deletePersonaMemory,
+  listPersonaMemories,
 } from '../services/museumApi.js'
 
 const tabs = [
   { id: 'letter', label: 'Letter' },
   { id: 'chat', label: 'Chat' },
+  { id: 'whatif', label: 'What-If' },
   { id: 'goals', label: 'Goals' },
+  { id: 'memory', label: 'Memory Collection' },
 ]
 
 function DetailScreen({
   life,
   museumId,
+  museumStory,
   user,
   userGender = '',
   isAuthenticated,
@@ -25,6 +32,9 @@ function DetailScreen({
   onBack,
   onContinue,
   onMemoriesUpdated,
+  initialWhatIfEvent = null,
+  onCreateWhatIfBranch,
+  onTimelineUpdated,
 }) {
   const [message, setMessage] = useState('')
   const [messages, setMessages] = useState([])
@@ -34,6 +44,11 @@ function DetailScreen({
 
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [uploadError, setUploadError] = useState('')
+  const [personaMemories, setPersonaMemories] = useState([])
+  const [memoryFilter, setMemoryFilter] = useState('all')
+  const [loadingMemories, setLoadingMemories] = useState(() => activeTab === 'memory' && Boolean(life?.dbId))
+  const [memoryError, setMemoryError] = useState('')
+  const [memoryAction, setMemoryAction] = useState('')
   const fileInputRef = useRef(null)
 
   useEffect(() => {
@@ -63,6 +78,16 @@ function DetailScreen({
     }
   }, [life?.dbId, isAuthenticated])
 
+  useEffect(() => {
+    let cancelled = false
+    if (activeTab !== 'memory' || !life?.dbId) return undefined
+    listPersonaMemories({ lifeId: life.dbId, museumId, isAuthenticated })
+      .then((items) => { if (!cancelled) setPersonaMemories(items) })
+      .catch((err) => { if (!cancelled) setMemoryError(err?.message || 'Could not load this memory collection.') })
+      .finally(() => { if (!cancelled) setLoadingMemories(false) })
+    return () => { cancelled = true }
+  }, [activeTab, life?.dbId, museumId, isAuthenticated])
+
   const sendMessage = async (event) => {
     event.preventDefault()
     const trimmed = message.trim()
@@ -79,6 +104,7 @@ function DetailScreen({
     try {
       const reply = await sendAlternateSelfMessage({
         life,
+        museumId,
         history: priorHistory,
         message: trimmed,
         gender: userGender,
@@ -86,12 +112,45 @@ function DetailScreen({
       })
 
       setMessages((current) => [...current, { from: 'other-you', text: reply }])
+      if (activeTab === 'memory' && life.dbId) {
+        listPersonaMemories({ lifeId: life.dbId, museumId, isAuthenticated })
+          .then(setPersonaMemories)
+          .catch(() => {})
+      }
     } catch (err) {
       setChatError(err?.message || 'Could not reach your alternate self right now.')
     } finally {
       setSendingChat(false)
     }
   }
+
+  const handleDeleteMemory = async (memoryId) => {
+    setMemoryAction(memoryId)
+    setMemoryError('')
+    try {
+      await deletePersonaMemory({ lifeId: life.dbId, museumId, memoryId, isAuthenticated })
+      setPersonaMemories((items) => items.filter((item) => item.memoryId !== memoryId))
+    } catch (err) {
+      setMemoryError(err?.message || 'Could not delete this memory.')
+    } finally { setMemoryAction('') }
+  }
+
+  const handleClearMemories = async () => {
+    if (!window.confirm(`Clear every memory held by ${life.title}? This cannot be undone.`)) return
+    setMemoryAction('__clear__')
+    setMemoryError('')
+    try {
+      await clearPersonaMemories({ lifeId: life.dbId, museumId, isAuthenticated })
+      setPersonaMemories([])
+    } catch (err) {
+      setMemoryError(err?.message || 'Could not clear this memory collection.')
+    } finally { setMemoryAction('') }
+  }
+
+  const memoryCategories = [...new Set(personaMemories.map((item) => item.category).filter(Boolean))]
+  const visibleMemories = memoryFilter === 'all'
+    ? personaMemories
+    : personaMemories.filter((item) => item.category === memoryFilter)
 
   const handlePhotoSelected = async (event) => {
     const file = event.target.files?.[0]
@@ -196,7 +255,13 @@ function DetailScreen({
                 key={tab.id}
                 role="tab"
                 type="button"
-                onClick={() => onTabChange(tab.id)}
+                onClick={() => {
+                  if (tab.id === 'memory' && life?.dbId) {
+                    setLoadingMemories(true)
+                    setMemoryError('')
+                  }
+                  onTabChange(tab.id)
+                }}
               >
                 {tab.label}
               </button>
@@ -257,6 +322,18 @@ function DetailScreen({
             </div>
           )}
 
+          {activeTab === 'whatif' && (
+            <WhatIfPanel
+              life={life}
+              museumId={museumId}
+              museumStory={museumStory}
+              isAuthenticated={isAuthenticated}
+              initialEvent={initialWhatIfEvent}
+              onCreateBranch={onCreateWhatIfBranch}
+              onTimelineUpdated={onTimelineUpdated}
+            />
+          )}
+
           {activeTab === 'goals' && (
             <div className="goals-panel" role="tabpanel">
               <span className="letter-panel__date">MILESTONES ALONG THE WAY</span>
@@ -269,6 +346,37 @@ function DetailScreen({
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {activeTab === 'memory' && (
+            <div className="memory-collection-panel" role="tabpanel">
+              <div className="memory-collection-heading">
+                <div>
+                  <span className="letter-panel__date">KEPT BETWEEN CONVERSATIONS</span>
+                  <h2>Memory Collection</h2>
+                  <p>Things you’ve shared that {life.title} can recall when they’re relevant.</p>
+                </div>
+                {personaMemories.length > 0 && <button type="button" className="memory-clear-btn" disabled={Boolean(memoryAction)} onClick={handleClearMemories}>{memoryAction === '__clear__' ? 'Clearing…' : 'Clear all'}</button>}
+              </div>
+              {memoryError && <p className="memory-collection-error" role="alert">{memoryError}</p>}
+              {!life.dbId ? <p className="memory-collection-empty">Memory Collection is available for saved alternate lives.</p> : loadingMemories ? <p className="memory-collection-empty">Loading memories…</p> : personaMemories.length === 0 ? <p className="memory-collection-empty">As you talk, important preferences, goals, and experiences can be remembered here. Small talk is left in the conversation.</p> : (
+                <>
+                  <label className="memory-filter">Browse category<select value={memoryFilter} onChange={(event) => setMemoryFilter(event.target.value)}><option value="all">All memories</option>{memoryCategories.map((category) => <option value={category} key={category}>{category.replaceAll('_', ' ')}</option>)}</select></label>
+                  <div className="memory-collection-list">
+                    {visibleMemories.map((item) => {
+                      const wasRecalled = item.lastAccessedAt && item.createdAt && item.lastAccessedAt !== item.createdAt
+                      return <article className="memory-entry" key={item.memoryId}>
+                        <div className="memory-entry__top"><span>{item.category?.replaceAll('_', ' ') || 'memory'}</span><time>{item.createdAt ? new Date(item.createdAt).toLocaleDateString() : ''}</time></div>
+                        <p>{item.content}</p>
+                        {wasRecalled && <small className="memory-entry__recalled">Recalled in a conversation · {new Date(item.lastAccessedAt).toLocaleDateString()}</small>}
+                        <button type="button" className="memory-entry__delete" disabled={Boolean(memoryAction)} onClick={() => handleDeleteMemory(item.memoryId)}>{memoryAction === item.memoryId ? 'Removing…' : 'Forget this'}</button>
+                      </article>
+                    })}
+                    {visibleMemories.length === 0 && <p className="memory-collection-empty">No memories in this category.</p>}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </aside>

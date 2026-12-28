@@ -15,8 +15,10 @@ function GalleryScreen({
   activeTab,
   onTabChange,
   onSelectLife,
+  onExploreTimeline,
   onBack,
   onPossibilities,
+  onExploreButterfly,
   user,
   onOpenAuth,
   onSignOut,
@@ -64,6 +66,13 @@ function GalleryScreen({
       {activeTab === 'lives' && (
         <div className="gallery-stage">
           <h1 className="gallery-stage__title">Choose a life path to explore</h1>
+          {museumData?.evaluation && (
+            <p className="quality-summary" aria-live="polite">
+              {museumData.evaluation.status === 'UNAVAILABLE'
+                ? 'Quality review could not be completed for this exhibition.'
+                : `Curator quality review · ${museumData.evaluation.overallScore}/100 · ${museumData.evaluation.status.replaceAll('_', ' ').toLowerCase()}`}
+            </p>
+          )}
           {lives.length === 0 ? (
             <div className="gallery-empty">
               <p>No alternate life paths are loaded yet.</p>
@@ -78,9 +87,37 @@ function GalleryScreen({
                 <article className="exhibit-card" key={life.id}>
                   <h2>{life.title}</h2>
                   <p>{life.tagline}</p>
-                  <button className="exhibit-card__btn" type="button" onClick={() => onSelectLife(life)}>
-                    <span>Explore</span>
+                  {life.qualityEvaluation && (
+                    <details className="quality-card">
+                      <summary>Quality · {life.qualityEvaluation.overallScore}/100</summary>
+                      <dl>
+                        {[
+                          ['Personality', 'personalityConsistency'],
+                          ['Uniqueness', 'uniqueness'],
+                          ['Story coherence', 'narrativeCoherence'],
+                          ['Story connection', 'originalStoryRelevance'],
+                        ].map(([label, key]) => (
+                          <div key={key}><dt>{label}</dt><dd>{life.qualityEvaluation.scores[key]}/100</dd></div>
+                        ))}
+                      </dl>
+                      {!!life.qualityEvaluation.strengths?.length && (
+                        <p><strong>Strengths:</strong> {life.qualityEvaluation.strengths.join(' ')}</p>
+                      )}
+                      {!!life.qualityEvaluation.issues?.length && (
+                        <ul>{life.qualityEvaluation.issues.map((issue, index) => <li key={`${issue.category}-${index}`}>{issue.description}</li>)}</ul>
+                      )}
+                      {!!life.qualityEvaluation.recommendations?.length && (
+                        <p><strong>Curator suggestions:</strong> {life.qualityEvaluation.recommendations.join(' ')}</p>
+                      )}
+                      {life.qualityEvaluation.overallScore < 70 && <p>Marked for review after a targeted improvement attempt.</p>}
+                    </details>
+                  )}
+                  <button className="exhibit-card__btn" type="button" onClick={() => onExploreTimeline(life)}>
+                    <span>Life Timeline</span>
                     <Icon name="arrow-right" size={14} />
+                  </button>
+                  <button className="exhibit-card__secondary" type="button" onClick={() => onSelectLife(life)}>
+                    Explore this exhibit
                   </button>
                 </article>
               ))}
@@ -135,6 +172,9 @@ function GalleryScreen({
               </div>
             ))}
           </div>
+          <button className="button butterfly-launch" type="button" onClick={onExploreButterfly}>
+            <span>Explore the branching timeline</span><Icon name="arrow-right" size={15} />
+          </button>
         </div>
       )}
     </section>
