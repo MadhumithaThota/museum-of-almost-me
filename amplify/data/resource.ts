@@ -5,6 +5,7 @@ import { generateButterflyBranch } from '../functions/generate-butterfly-branch/
 import { generateLifeTimeline } from '../functions/generate-life-timeline/resource';
 import { chatWhatIf } from '../functions/chat-what-if/resource';
 import { generationJobs } from '../functions/generation-jobs/resource';
+import { sharedMuseum } from '../functions/shared-museum/resource';
 
 const schema = a.schema({
   Museum: a
@@ -12,6 +13,7 @@ const schema = a.schema({
       story: a.string().required(),
       title: a.string(),
       gender: a.string(),
+      language: a.string(),
       butterflyEffect: a.json(),
       possibilities: a.json(),
       evaluation: a.json(),
@@ -20,7 +22,7 @@ const schema = a.schema({
       alternateLives: a.hasMany('AlternateLife', 'museumId'),
       savedActions: a.hasMany('SavedAction', 'museumId'),
       whatIfScenarios: a.hasMany('WhatIfScenario', 'museumId'),
-    })
+  })
     .authorization((allow) => [allow.owner()]),
 
   AlternateLife: a
@@ -41,6 +43,7 @@ const schema = a.schema({
       goals: a.json(),
       personaPrompt: a.string(),
       timeline: a.json(),
+      timelineGeneratingAt: a.datetime(),
       whatIfScenarios: a.hasMany('WhatIfScenario', 'alternateLifeId'),
       owner: a.string().authorization((allow) => [allow.owner().to(['read', 'delete'])]),
       chatMessages: a.hasMany('ChatMessage', 'alternateLifeId'),
@@ -104,6 +107,7 @@ const schema = a.schema({
     .arguments({
       story: a.string().required(),
       gender: a.string(),
+      language: a.string(),
     })
     .returns(a.string())
     .handler(a.handler.function(generateMuseum))
@@ -116,6 +120,7 @@ const schema = a.schema({
       history: a.string().required(),
       message: a.string().required(),
       gender: a.string(),
+      language: a.string(),
       alternateLifeId: a.string(),
       museumId: a.id(),
       conversationReference: a.string(),
@@ -131,6 +136,7 @@ const schema = a.schema({
       alternateLifeId: a.string().required(),
       museumId: a.id(),
       memoryId: a.string(),
+      query: a.string(),
     })
     .returns(a.string())
     .handler(a.handler.function(chatAlternateSelf))
@@ -144,8 +150,8 @@ const schema = a.schema({
     .authorization((allow) => [allow.authenticated()]),
 
   generateLifeTimeline: a
-    .query()
-    .arguments({ context: a.string().required() })
+    .mutation()
+    .arguments({ alternateLifeId: a.id().required() })
     .returns(a.string())
     .handler(a.handler.function(generateLifeTimeline))
     .authorization((allow) => [allow.authenticated()]),
@@ -167,13 +173,36 @@ const schema = a.schema({
       operation: a.string().required(),
       story: a.string(),
       gender: a.string(),
+      language: a.string(),
       jobId: a.string(),
       idempotencyKey: a.string(),
     })
     .returns(a.string())
     .handler(a.handler.function(generationJobs))
     .authorization((allow) => [allow.authenticated()]),
-});
+
+  getSharedMuseum: a
+    .query()
+    .arguments({
+      token: a.string().required(),
+    })
+    .returns(a.string())
+    .handler(a.handler.function(sharedMuseum))
+    .authorization((allow) => [allow.guest(), allow.authenticated()]),
+
+  manageSharedMuseum: a
+    .query()
+    .arguments({
+      operation: a.string().required(),
+      token: a.string(),
+      museumId: a.id(),
+      includeStory: a.boolean(),
+      museumPayload: a.string(),
+    })
+    .returns(a.string())
+    .handler(a.handler.function(sharedMuseum))
+    .authorization((allow) => [allow.authenticated()]),
+}).authorization((allow) => [allow.resource(generateLifeTimeline)]);
 
 export type Schema = ClientSchema<typeof schema>;
 

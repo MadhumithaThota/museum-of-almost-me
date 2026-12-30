@@ -36,7 +36,7 @@ function LandingScreen({ onBegin, user, onOpenAuth, onSignOut }) {
           the dreams you followed, the paths you didn&apos;t,<br />
           and the possibilities that still exist.
         </p>
-        <button className="button landing-content__button" type="button" onClick={onBegin}>
+        <button className="button landing-content__button journey-primary" type="button" onClick={onBegin}>
           <span>Begin Your Journey</span>
           <Icon name="arrow-right" size={17} />
         </button>

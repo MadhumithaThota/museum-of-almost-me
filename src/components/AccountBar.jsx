@@ -1,6 +1,6 @@
 import Icon from './Icon.jsx'
 
-function AccountBar({ user, onOpenAuth, onSignOut }) {
+function AccountBar({ user, onOpenAuth, onSignOut, className = '' }) {
   if (user?.status === 'loading') {
     return null
   }
@@ -15,7 +15,7 @@ function AccountBar({ user, onOpenAuth, onSignOut }) {
       .join(' · ')
 
     return (
-      <div className="account-pill">
+      <div className={`account-pill ${className}`.trim()}>
         <span className="account-pill__avatar" aria-hidden="true">
           {avatarInitial}
         </span>

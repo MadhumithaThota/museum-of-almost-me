@@ -11,12 +11,15 @@ import { generateClient } from 'aws-amplify/data'
 import { getUrl, uploadData } from 'aws-amplify/storage'
 import outputs from '../../amplify_outputs.json'
 import {
+  VALID_ROOM_PATHS,
   alternateLives as fallbackAlternateLives,
   defaultButterflyEffect,
   defaultPossibilities,
   getLifeBackground,
+  normalizeLanguage,
   resolveLifeBackground,
 } from '../data/alternateLives.js'
+import { addMuseumEditions, getMuseumDisplayTitle } from '../utils/museumHistory.js'
 
 export { getLifeBackground }
 
@@ -28,6 +31,9 @@ const HAS_SCENE_THEME_FIELD = Boolean(
 const HAS_MUSEUM_GENDER_FIELD = Boolean(
   outputs?.data?.model_introspection?.models?.Museum?.fields?.gender,
 )
+const HAS_MUSEUM_LANGUAGE_FIELD = Boolean(
+  outputs?.data?.model_introspection?.models?.Museum?.fields?.language,
+)
 const HAS_MUSEUM_EVALUATION_FIELD = Boolean(
   outputs?.data?.model_introspection?.models?.Museum?.fields?.evaluation,
 )
@@ -37,12 +43,26 @@ const HAS_MUSEUM_GENERATION_JOB_FIELD = Boolean(
 const HAS_GENERATE_GENDER_ARG = Boolean(
   outputs?.data?.model_introspection?.queries?.generateMuseum?.arguments?.gender,
 )
+const HAS_GENERATE_LANGUAGE_ARG = Boolean(
+  outputs?.data?.model_introspection?.queries?.generateMuseum?.arguments?.language,
+)
 const HAS_CHAT_GENDER_ARG = Boolean(
   outputs?.data?.model_introspection?.queries?.chatAlternateSelf?.arguments?.gender,
 )
+const HAS_CHAT_LANGUAGE_ARG = Boolean(
+  outputs?.data?.model_introspection?.queries?.chatAlternateSelf?.arguments?.language,
+)
+const HAS_JOB_LANGUAGE_ARG = Boolean(
+  outputs?.data?.model_introspection?.queries?.museumGenerationJob?.arguments?.language,
+)
 const HAS_MEMORY_QUERY = Boolean(outputs?.data?.model_introspection?.queries?.alternateSelfMemoryCollection)
+const HAS_MEMORY_SEARCH_QUERY_ARG = Boolean(
+  outputs?.data?.model_introspection?.queries?.alternateSelfMemoryCollection?.arguments?.query,
+)
+const HAS_SHARED_MUSEUM_QUERY = Boolean(outputs?.data?.model_introspection?.queries?.getSharedMuseum)
+const HAS_MANAGE_SHARED_QUERY = Boolean(outputs?.data?.model_introspection?.queries?.manageSharedMuseum)
 const HAS_BUTTERFLY_QUERY = Boolean(outputs?.data?.model_introspection?.queries?.generateButterflyBranch)
-const HAS_LIFE_TIMELINE_QUERY = Boolean(outputs?.data?.model_introspection?.queries?.generateLifeTimeline)
+const HAS_LIFE_TIMELINE_MUTATION = Boolean(outputs?.data?.model_introspection?.mutations?.generateLifeTimeline)
 const HAS_LIFE_TIMELINE_FIELD = Boolean(outputs?.data?.model_introspection?.models?.AlternateLife?.fields?.timeline)
 const HAS_WHAT_IF_QUERY = Boolean(outputs?.data?.model_introspection?.queries?.chatWhatIf)
 const HAS_WHAT_IF_SCENARIO_MODEL = Boolean(outputs?.data?.model_introspection?.models?.WhatIfScenario?.fields)
@@ -92,9 +112,31 @@ function parseJsonField(value, fallback) {
   return value
 }
 
+function readableErrorMessage(value, seen = new WeakSet()) {
+  if (typeof value === 'string') return value.trim()
+  if (value instanceof Error) return value.message
+  if (Array.isArray(value)) return value.map((item) => readableErrorMessage(item, seen)).filter(Boolean).join(' ')
+  if (value && typeof value === 'object') {
+    if (seen.has(value)) return ''
+    seen.add(value)
+    const error = value
+    for (const key of ['message', 'error', 'errors', 'details', 'cause']) {
+      const nested = readableErrorMessage(error[key], seen)
+      if (nested) return nested
+    }
+    try { return JSON.stringify(error) } catch { return '' }
+  }
+  return ''
+}
+
 function extractErrorMessage(errors, fallbackMessage) {
   if (!Array.isArray(errors) || errors.length === 0) return fallbackMessage
-  return errors.map((err) => err?.message).filter(Boolean).join(' ') || fallbackMessage
+  return errors.map((error) => readableErrorMessage(error)).filter(Boolean).join(' ') || fallbackMessage
+}
+
+export function formatMuseumError(error, fallbackMessage = 'Something went wrong. Please try again.') {
+  const message = readableErrorMessage(error)
+  return !message || message === '[object Object]' ? fallbackMessage : message
 }
 
 function saveLocalMuseumGender(museumId, gender) {
@@ -116,7 +158,7 @@ function readLocalMuseumGender(museumId) {
   }
 }
 
-async function resolveMemoryUrls(memories) {
+async function resolveMemoryUrls(memories, lifeBackground = '') {
   const list = Array.isArray(memories) ? memories : []
   return Promise.all(
     list.map(async (memory) => {
@@ -131,8 +173,8 @@ async function resolveMemoryUrls(memories) {
           return memory
         }
       }
-      if (memory?.image === '/backgrounds/05-exhibit-default.webp') {
-        return { ...memory, image: '/backgrounds/05-director.webp' }
+      if (!memory?.image || !VALID_ROOM_PATHS.has(memory.image)) {
+        return { ...memory, image: lifeBackground || '/backgrounds/05-default.webp' }
       }
       return memory
     }),
@@ -267,12 +309,14 @@ export async function signOutAccount() {
   return signOut()
 }
 
-export function buildFallbackMuseum(story, gender = '') {
+export function buildFallbackMuseum(story, gender = '', language = 'en') {
   const cleanGender = normalizeUserGender(gender)
+  const cleanLanguage = normalizeLanguage(language)
   return {
     museumId: null,
     story,
     gender: cleanGender,
+    language: cleanLanguage,
     title: 'Sample Exhibition',
     alternateLives: fallbackAlternateLives.map((life) => {
       const backgroundImage = getLifeBackground(life)
@@ -287,20 +331,23 @@ export function buildFallbackMuseum(story, gender = '') {
     butterflyEffect: defaultButterflyEffect,
     possibilities: defaultPossibilities,
     savedActions: [],
+    savedActionsLoaded: true,
     isFallback: true,
   }
 }
 
 export async function generateAndSaveMuseum(
   story,
-  { gender = '', isAuthenticated = false } = {},
+  { gender = '', language = 'en', isAuthenticated = false } = {},
 ) {
   const options = assertAuthenticated(isAuthenticated)
   const cleanGender = normalizeUserGender(gender)
+  const cleanLanguage = normalizeLanguage(language)
   const { data: rawJson, errors } = await client.queries.generateMuseum(
     {
       story,
       ...(HAS_GENERATE_GENDER_ARG && cleanGender ? { gender: cleanGender } : {}),
+      ...(HAS_GENERATE_LANGUAGE_ARG ? { language: cleanLanguage } : {}),
     },
     options,
   )
@@ -314,21 +361,26 @@ export async function generateAndSaveMuseum(
 
   const generated = parseJsonField(rawJson, null)
   if (!generated || !Array.isArray(generated.alternateLives) || generated.alternateLives.length === 0) {
-    throw new Error('Received an unexpected exhibition format from Bedrock.')
+    throw new Error('Received an unexpected exhibition format from the museum curator.')
   }
 
-  return saveGeneratedMuseum(story, generated, { gender: cleanGender, isAuthenticated })
+  return saveGeneratedMuseum(story, generated, {
+    gender: cleanGender,
+    language: cleanLanguage,
+    isAuthenticated,
+  })
 }
 
 export async function saveGeneratedMuseum(
   story,
   generated,
-  { gender = '', generationJobId = '', isAuthenticated = false } = {},
+  { gender = '', language = 'en', generationJobId = '', isAuthenticated = false } = {},
 ) {
   const options = assertAuthenticated(isAuthenticated)
   const cleanGender = normalizeUserGender(gender)
+  const cleanLanguage = normalizeLanguage(generated?.language || language)
   if (!generated || !Array.isArray(generated.alternateLives) || generated.alternateLives.length === 0) {
-    throw new Error('Received an unexpected exhibition format from Bedrock.')
+    throw new Error('Received an unexpected exhibition format from the museum curator.')
   }
 
   const butterflyEffect = Array.isArray(generated.butterflyEffect)
@@ -338,22 +390,25 @@ export async function saveGeneratedMuseum(
     ? generated.possibilities
     : defaultPossibilities
 
-  const museumTitle =
-    story.trim().length > 44 ? `${story.trim().slice(0, 44)}...` : story.trim()
+  const museumTitle = getMuseumDisplayTitle(generated?.title, story)
 
-  let museumRecord
+  let museumRecord = null
   if (generationJobId && HAS_MUSEUM_GENERATION_JOB_FIELD) {
-    const { data, errors } = await client.models.Museum.get({ id: generationJobId }, options)
+    const { data, errors } = await client.models.Museum.list({
+      ...options,
+      filter: { generationJobId: { eq: generationJobId } },
+    })
     if (errors?.length) throw new Error(extractErrorMessage(errors, 'Unable to check the saved museum generation.'))
-    museumRecord = data
+    museumRecord = data?.[0] || null
   }
   if (!museumRecord) {
     const { data, errors: museumErrors } = await client.models.Museum.create(
       {
-        ...(generationJobId && HAS_MUSEUM_GENERATION_JOB_FIELD ? { id: generationJobId, generationJobId } : {}),
+        ...(generationJobId && HAS_MUSEUM_GENERATION_JOB_FIELD ? { generationJobId } : {}),
         story: story.trim(),
         title: museumTitle,
         ...(HAS_MUSEUM_GENDER_FIELD && cleanGender ? { gender: cleanGender } : {}),
+        ...(HAS_MUSEUM_LANGUAGE_FIELD ? { language: cleanLanguage } : {}),
         butterflyEffect: JSON.stringify(butterflyEffect),
         possibilities: JSON.stringify(possibilities),
         ...(HAS_MUSEUM_EVALUATION_FIELD && generated.evaluation
@@ -364,8 +419,11 @@ export async function saveGeneratedMuseum(
     )
 
     if ((museumErrors?.length || !data) && generationJobId && HAS_MUSEUM_GENERATION_JOB_FIELD) {
-      const existing = await client.models.Museum.get({ id: generationJobId }, options)
-      museumRecord = existing.data
+      const existing = await client.models.Museum.list({
+        ...options,
+        filter: { generationJobId: { eq: generationJobId } },
+      })
+      museumRecord = existing.data?.[0] || null
     }
     if (!museumRecord && (museumErrors?.length || !data)) {
       throw new Error(extractErrorMessage(museumErrors, 'Unable to save your generated museum.'))
@@ -386,7 +444,8 @@ export async function saveGeneratedMuseum(
   const existingLives = new Map((existingLivesResult.data || []).map((life) => [life.slug, life]))
   const createdLives = await Promise.all(
     generated.alternateLives.map(async (life, index) => {
-      const existingLife = existingLives.get(life.id || `life-${index + 1}`)
+      const lifeSlug = life.id || `life-${index + 1}`
+      const existingLife = existingLives.get(lifeSlug)
       if (existingLife) {
         return normalizeLifeRecord({
           ...existingLife,
@@ -396,10 +455,7 @@ export async function saveGeneratedMuseum(
       const resolvedBackground = getLifeBackground(life)
       const persistedImage = resolvedBackground.replace(/\?v=\d+$/, '')
       const sceneTheme = life.sceneTheme?.trim().toLowerCase() || 'gallery'
-      const lifeSlug = life.id || `life-${index + 1}`
-      const lifeRecordId = generationJobId ? `${museumRecord.id}-${lifeSlug}`.slice(0, 180) : undefined
       const createPayload = {
-        ...(lifeRecordId ? { id: lifeRecordId } : {}),
         museumId: museumRecord.id,
         slug: lifeSlug,
         title: life.title,
@@ -421,11 +477,18 @@ export async function saveGeneratedMuseum(
         options,
       )
 
-      if ((lifeErrors?.length || !lifeRecord) && lifeRecordId) {
-        const existing = await client.models.AlternateLife.get({ id: lifeRecordId }, options)
-        if (existing.data) return normalizeLifeRecord({ ...existing.data, qualityEvaluation: qualityByLifeId.get(life.id) || null })
-      }
       if (lifeErrors?.length || !lifeRecord) {
+        const retryList = await client.models.AlternateLife.list({
+          ...options,
+          filter: { museumId: { eq: museumRecord.id } },
+        })
+        const existing = (retryList.data || []).find((item) => item.slug === lifeSlug)
+        if (existing) {
+          return normalizeLifeRecord({
+            ...existing,
+            qualityEvaluation: qualityByLifeId.get(life.id) || null,
+          })
+        }
         throw new Error(extractErrorMessage(lifeErrors, 'Unable to save alternate life exhibit.'))
       }
 
@@ -443,6 +506,7 @@ export async function saveGeneratedMuseum(
     museumId: museumRecord.id,
     story: museumRecord.story,
     gender: savedGender,
+    language: normalizeLanguage(museumRecord.language || cleanLanguage),
     title: museumRecord.title,
     createdAt: museumRecord.createdAt,
     alternateLives: createdLives,
@@ -450,6 +514,7 @@ export async function saveGeneratedMuseum(
     possibilities,
     evaluation: generated.evaluation || null,
     savedActions: [],
+    savedActionsLoaded: true,
     isFallback: false,
   }
 }
@@ -462,13 +527,18 @@ function parseGenerationJob(value) {
   return job
 }
 
-export async function startMuseumGenerationJob(story, { gender = '', idempotencyKey, isAuthenticated = false } = {}) {
+export async function startMuseumGenerationJob(story, { gender = '', language = 'en', idempotencyKey, isAuthenticated = false } = {}) {
   const options = assertAuthenticated(isAuthenticated)
   if (!outputs?.data?.model_introspection?.queries?.museumGenerationJob) {
     throw new Error('Asynchronous generation is not deployed in this environment yet. Deploy the updated Amplify backend, then reload.')
   }
+  const cleanLanguage = normalizeLanguage(language)
   const { data, errors } = await client.queries.museumGenerationJob({
-    operation: 'start', story: String(story || '').trim(), gender: normalizeUserGender(gender), idempotencyKey,
+    operation: 'start',
+    story: String(story || '').trim(),
+    gender: normalizeUserGender(gender),
+    ...(HAS_JOB_LANGUAGE_ARG ? { language: cleanLanguage } : {}),
+    idempotencyKey,
   }, options)
   if (errors?.length || !data) throw new Error(extractErrorMessage(errors, 'Unable to start museum generation.'))
   return parseGenerationJob(data)
@@ -488,11 +558,16 @@ export async function retryMuseumGenerationJob(jobId, { isAuthenticated = false 
   return parseGenerationJob(data)
 }
 
-export async function materializeMuseumGenerationJob(job, story, { gender = '', isAuthenticated = false } = {}) {
+export async function materializeMuseumGenerationJob(job, story, { gender = '', language = 'en', isAuthenticated = false } = {}) {
   if (job?.status !== 'COMPLETED' || !job.resultPayload) throw new Error('This museum generation is not ready yet.')
   const generated = parseJsonField(job.resultPayload, null)
   if (!generated) throw new Error('The completed museum could not be read. Please retry this generation.')
-  return saveGeneratedMuseum(story, generated, { gender, generationJobId: job.jobId, isAuthenticated })
+  return saveGeneratedMuseum(story, generated, {
+    gender,
+    language: job.language || language,
+    generationJobId: job.jobId,
+    isAuthenticated,
+  })
 }
 
 export async function listUserMuseums({ isAuthenticated = false } = {}) {
@@ -516,12 +591,13 @@ export async function listUserMuseums({ isAuthenticated = false } = {}) {
     }
   }
 
-  return [...(data || [])]
+  return addMuseumEditions([... (data || [])]
     .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
     .map((museum) => ({
       ...museum,
+      title: getMuseumDisplayTitle(museum.title, museum.story),
       pathCount: countsByMuseum.get(museum.id) || 3,
-    }))
+    })))
 }
 
 export async function loadMuseumById(museumRecord, { isAuthenticated = false } = {}) {
@@ -545,9 +621,15 @@ export async function loadMuseumById(museumRecord, { isAuthenticated = false } =
     }),
   ])
 
+  if (museumResult.errors?.length) {
+    throw new Error(extractErrorMessage(museumResult.errors, 'Could not load this museum exhibition.'))
+  }
   const museum = museumResult.data
   if (!museum) {
     throw new Error('Museum exhibition not found.')
+  }
+  if (livesResult.errors?.length) {
+    throw new Error(extractErrorMessage(livesResult.errors, 'Unable to load alternate lives for this exhibition.'))
   }
 
   const alternateLives = await Promise.all(
@@ -555,7 +637,7 @@ export async function loadMuseumById(museumRecord, { isAuthenticated = false } =
       const normalized = normalizeLifeRecord(record)
       return {
         ...normalized,
-        memories: await resolveMemoryUrls(normalized.memories),
+        memories: await resolveMemoryUrls(normalized.memories, normalized.backgroundImage),
       }
     }),
   )
@@ -566,11 +648,13 @@ export async function loadMuseumById(museumRecord, { isAuthenticated = false } =
 
   const loadedGender =
     normalizeUserGender(museum.gender) || readLocalMuseumGender(museum.id)
+  const loadedLanguage = normalizeLanguage(museum.language)
 
   return {
     museumId: museum.id,
     story: museum.story,
     gender: loadedGender,
+    language: loadedLanguage,
     title: museum.title,
     createdAt: museum.createdAt,
     alternateLives:
@@ -582,50 +666,33 @@ export async function loadMuseumById(museumRecord, { isAuthenticated = false } =
                 (item) => item.lifeId === life.id || item.lifeId === life.slug,
               ) || null,
           }))
-        : buildFallbackMuseum(museum.story, loadedGender).alternateLives,
+        : buildFallbackMuseum(museum.story, loadedGender, loadedLanguage).alternateLives,
     butterflyEffect: parseJsonField(museum.butterflyEffect, defaultButterflyEffect),
     possibilities: parseJsonField(museum.possibilities, defaultPossibilities),
     evaluation: parseJsonField(museum.evaluation, null),
     savedActions,
+    savedActionsLoaded: true,
     isFallback: false,
   }
 }
 
-export async function generateAndSaveLifeTimeline({ life, museumStory, isAuthenticated = false }) {
-  const options = assertAuthenticated(isAuthenticated)
+export async function generateAndSaveLifeTimeline({ life, isAuthenticated = false }) {
   if (!life?.dbId) throw new Error('Save this alternate life before creating its timeline.')
-  if (Array.isArray(life.timeline?.events) && life.timeline.events.length >= 10) return life.timeline
-  if (!HAS_LIFE_TIMELINE_QUERY || !HAS_LIFE_TIMELINE_FIELD) {
+  if (Array.isArray(life.timeline?.events) && life.timeline.events.length > 0) return life.timeline
+  const options = assertAuthenticated(isAuthenticated)
+  if (!HAS_LIFE_TIMELINE_MUTATION || !HAS_LIFE_TIMELINE_FIELD) {
     throw new Error('Life Timeline is not deployed in this environment yet. Deploy the updated Amplify backend, then reload.');
   }
-  const context = JSON.stringify({
-    story: String(museumStory || '').slice(0, 600),
-    life: {
-      id: life.id,
-      alternateLifeId: life.dbId,
-      title: life.title,
-      bio: life.bio,
-      letter: life.letter,
-      location: life.location,
-      year: life.year,
-      goals: life.goals || [],
-      memories: (life.memories || []).map((memory) => ({ caption: memory.caption })),
-    },
-  })
-  const { data, errors } = await client.queries.generateLifeTimeline({ context }, options)
+  const { data, errors } = await client.mutations.generateLifeTimeline({ alternateLifeId: life.dbId }, options)
   if (errors?.length) throw new Error(extractErrorMessage(errors, 'Could not generate this life timeline.'))
   const timeline = parseJsonField(data, null)
+  if (typeof timeline?.error === 'string') throw new Error(timeline.error)
   if (!Array.isArray(timeline?.events) || timeline.events.length < 10 || timeline.events.length > 15) {
     throw new Error('The curator returned an invalid life timeline.')
   }
   if (timeline.events.some((event) => event.alternateLifeId !== life.dbId)) {
     throw new Error('The curator returned events for a different alternate life.')
   }
-  const { data: savedLife, errors: saveErrors } = await client.models.AlternateLife.update({
-    id: life.dbId,
-    timeline: JSON.stringify(timeline),
-  }, options)
-  if (saveErrors?.length || !savedLife) throw new Error(extractErrorMessage(saveErrors, 'Unable to save this life timeline.'))
   return timeline
 }
 
@@ -713,7 +780,7 @@ export async function deleteWhatIfScenario(id, { isAuthenticated = false } = {})
   if (errors?.length) throw new Error(extractErrorMessage(errors, 'Unable to delete this what-if scenario.'))
 }
 
-export async function sendWhatIfMessage({ life, museumStory, scenario, history, message, isAuthenticated = false }) {
+export async function sendWhatIfMessage({ life, museumStory, language = 'en', scenario, history, message, isAuthenticated = false }) {
   const options = assertAuthenticated(isAuthenticated)
   assertWhatIfBackend()
   const cleanMessage = String(message || '').trim()
@@ -729,6 +796,7 @@ export async function sendWhatIfMessage({ life, museumStory, scenario, history, 
   }))
   const context = JSON.stringify({
     story: String(museumStory || '').slice(0, 600),
+    language: normalizeLanguage(language),
     life: {
       title: life.title, subtitle: life.subtitle, location: life.location, year: life.year,
       bio: life.bio, letter: life.letter, personaPrompt: life.personaPrompt,
@@ -754,11 +822,12 @@ export async function sendWhatIfMessage({ life, museumStory, scenario, history, 
   return result
 }
 
-export async function generateBranchTimeline({ life, museumStory, currentEvent, currentDecision, priorEvents = [], isAuthenticated = false }) {
+export async function generateBranchTimeline({ life, museumStory, language = 'en', currentEvent, currentDecision, priorEvents = [], isAuthenticated = false }) {
   const options = assertAuthenticated(isAuthenticated)
   if (!HAS_BUTTERFLY_QUERY) throw new Error('Butterfly timeline is not deployed yet. Deploy the updated Amplify backend first.')
   const context = JSON.stringify({
     museumStory: String(museumStory || '').slice(0, 600),
+    language: normalizeLanguage(language),
     alternateLife: { title: life?.title, bio: life?.bio, year: life?.year, location: life?.location, personaPrompt: life?.personaPrompt },
     priorEvents: priorEvents.slice(-12),
     selectedEvent: currentEvent,
@@ -819,7 +888,43 @@ export async function fetchChatHistory(alternateLifeDbId, { isAuthenticated = fa
       id: item.id,
       from: item.sender,
       text: item.text,
+      createdAt: item.createdAt || '',
     }))
+}
+
+export async function listRecentChats({ isAuthenticated = false } = {}) {
+  const options = assertAuthenticated(isAuthenticated)
+  const [messagesResult, livesResult, museums] = await Promise.all([
+    client.models.ChatMessage.list(options),
+    client.models.AlternateLife.list({ ...options, selectionSet: ['id', 'museumId', 'title'] }),
+    listUserMuseums({ isAuthenticated }),
+  ])
+  if (messagesResult.errors?.length) throw new Error(extractErrorMessage(messagesResult.errors, 'Unable to load previous chats.'))
+  if (livesResult.errors?.length) throw new Error(extractErrorMessage(livesResult.errors, 'Unable to load previous chats.'))
+  const lives = new Map((livesResult.data || []).map((life) => [life.id, life]))
+  const museumById = new Map(museums.map((museum) => [museum.id, museum]))
+  const grouped = new Map()
+  for (const item of messagesResult.data || []) {
+    const life = lives.get(item.alternateLifeId)
+    const museum = life && museumById.get(life.museumId)
+    if (!life || !museum) continue
+    const chat = grouped.get(life.id) || {
+      lifeId: life.id,
+      museumId: museum.id,
+      personaTitle: life.title || 'Alternate Self',
+      museumTitle: museum.title,
+      latestMessage: '',
+      messageCount: 0,
+      lastChattedAt: '',
+    }
+    chat.messageCount += 1
+    if ((item.createdAt || '') >= chat.lastChattedAt) {
+      chat.lastChattedAt = item.createdAt || ''
+      chat.latestMessage = String(item.text || '').trim()
+    }
+    grouped.set(life.id, chat)
+  }
+  return [...grouped.values()].sort((a, b) => b.lastChattedAt.localeCompare(a.lastChattedAt))
 }
 
 export async function sendAlternateSelfMessage({
@@ -828,10 +933,12 @@ export async function sendAlternateSelfMessage({
   history,
   message,
   gender = '',
+  language = 'en',
   isAuthenticated = false,
 }) {
   const options = assertAuthenticated(isAuthenticated)
   const cleanGender = normalizeUserGender(gender)
+  const cleanLanguage = normalizeLanguage(language)
   const lifeProfile = JSON.stringify({
     title: life.title,
     subtitle: life.subtitle,
@@ -874,6 +981,7 @@ export async function sendAlternateSelfMessage({
       ...(museumId ? { museumId } : {}),
       ...(conversationReference ? { conversationReference } : {}),
       ...(HAS_CHAT_GENDER_ARG && cleanGender ? { gender: cleanGender } : {}),
+      ...(HAS_CHAT_LANGUAGE_ARG ? { language: cleanLanguage } : {}),
     },
     options,
   )
@@ -896,7 +1004,7 @@ export async function sendAlternateSelfMessage({
   return reply
 }
 
-async function callMemoryCollection(operation, { lifeId, museumId, memoryId, isAuthenticated = false }) {
+async function callMemoryCollection(operation, { lifeId, museumId, memoryId, query, isAuthenticated = false }) {
   const options = assertAuthenticated(isAuthenticated)
   if (!HAS_MEMORY_QUERY) {
     throw new Error('Memory Collection is not deployed in this environment yet. Deploy the updated Amplify backend, then reload.')
@@ -906,6 +1014,7 @@ async function callMemoryCollection(operation, { lifeId, museumId, memoryId, isA
     alternateLifeId: lifeId,
     ...(museumId ? { museumId } : {}),
     ...(memoryId ? { memoryId } : {}),
+    ...(query !== undefined && HAS_MEMORY_SEARCH_QUERY_ARG ? { query } : {}),
   }, options)
   if (errors?.length) throw new Error(extractErrorMessage(errors, 'Unable to access this memory collection.'))
   return parseJsonField(data, null)
@@ -915,6 +1024,25 @@ export async function listPersonaMemories({ lifeId, museumId, isAuthenticated = 
   if (!lifeId) return []
   const result = await callMemoryCollection('list', { lifeId, museumId, isAuthenticated })
   if (!Array.isArray(result)) throw new Error('The memory collection returned an unexpected response.')
+  return result
+}
+
+export async function searchPersonaMemories({ lifeId, museumId, query = '', isAuthenticated = false }) {
+  if (!lifeId) return []
+  const cleanQuery = String(query || '').trim()
+  if (!HAS_MEMORY_SEARCH_QUERY_ARG) {
+    const all = await listPersonaMemories({ lifeId, museumId, isAuthenticated })
+    if (!cleanQuery) return all
+    const needle = cleanQuery.toLowerCase()
+    return all.filter((item) => String(item.content || '').toLowerCase().includes(needle))
+  }
+  const result = await callMemoryCollection('search', {
+    lifeId,
+    museumId,
+    query: cleanQuery,
+    isAuthenticated,
+  })
+  if (!Array.isArray(result)) throw new Error('Memory search returned an unexpected response.')
   return result
 }
 
@@ -1010,6 +1138,41 @@ export async function deleteSavedAction(id, { isAuthenticated = false } = {}) {
   return true
 }
 
+async function compressImageForUpload(file) {
+  if (!file || !file.type?.startsWith('image/') || file.size < 250 * 1024 || typeof document === 'undefined') {
+    return file
+  }
+  try {
+    const bitmapUrl = URL.createObjectURL(file)
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image()
+        el.onload = () => resolve(el)
+        el.onerror = reject
+        el.src = bitmapUrl
+      })
+      const maxEdge = 1280
+      const scale = Math.min(1, maxEdge / Math.max(img.width || 1, img.height || 1))
+      const width = Math.max(1, Math.round(img.width * scale))
+      const height = Math.max(1, Math.round(img.height * scale))
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return file
+      ctx.drawImage(img, 0, 0, width, height)
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.82))
+      if (!blob || blob.size >= file.size) return file
+      const baseName = file.name.replace(/\.[^.]+$/, '') || 'exhibit'
+      return new File([blob], `${baseName}.webp`, { type: 'image/webp' })
+    } finally {
+      URL.revokeObjectURL(bitmapUrl)
+    }
+  } catch {
+    return file
+  }
+}
+
 export async function uploadExhibitMemory({
   file,
   life,
@@ -1018,15 +1181,16 @@ export async function uploadExhibitMemory({
   isAuthenticated = false,
 }) {
   const options = assertAuthenticated(isAuthenticated)
-  const safeFileName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`
+  const optimizedFile = await compressImageForUpload(file)
+  const safeFileName = `${Date.now()}-${optimizedFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`
   const lifeSegment = life.id || life.dbId || 'exhibit'
   const museumSegment = museumId || 'draft'
 
   const uploadTask = uploadData({
     path: ({ identityId }) => `museums/${identityId}/${museumSegment}/${lifeSegment}/${safeFileName}`,
-    data: file,
+    data: optimizedFile,
     options: {
-      contentType: file.type || 'application/octet-stream',
+      contentType: optimizedFile.type || 'application/octet-stream',
     },
   })
 
@@ -1065,4 +1229,84 @@ export async function uploadExhibitMemory({
   }
 
   return { newMemory, updatedMemories }
+}
+
+export async function manageSharedMuseum({
+  operation,
+  token,
+  museumId,
+  includeStory,
+  museumData,
+  isAuthenticated = false,
+}) {
+  const options = assertAuthenticated(isAuthenticated)
+  if (!HAS_MANAGE_SHARED_QUERY) {
+    throw new Error('Museum sharing is not deployed in this environment yet.')
+  }
+  const { data, errors } = await client.queries.manageSharedMuseum(
+    {
+      operation,
+      ...(token ? { token } : {}),
+      ...(museumId ? { museumId } : {}),
+      ...(typeof includeStory === 'boolean' ? { includeStory } : {}),
+      ...(museumData ? { museumPayload: JSON.stringify(museumData) } : {}),
+    },
+    options,
+  )
+  if (errors?.length || !data) {
+    throw new Error(extractErrorMessage(errors, 'Unable to update museum share link.'))
+  }
+  return parseJsonField(data, null)
+}
+
+export async function fetchSharedMuseum(token, { isAuthenticated = false } = {}) {
+  if (!HAS_SHARED_MUSEUM_QUERY) {
+    throw new Error('Public museum sharing is not deployed in this environment yet.')
+  }
+  const authMode = isAuthenticated ? 'userPool' : 'identityPool'
+  const { data, errors } = await client.queries.getSharedMuseum({ token }, { authMode })
+  if (errors?.length || !data) {
+    throw new Error(extractErrorMessage(errors, 'This shared exhibition is unavailable or has been revoked.'))
+  }
+  const parsed = parseJsonField(data, null)
+  if (!parsed?.museum) {
+    throw new Error('The shared exhibition returned an unexpected response.')
+  }
+  const rawMuseum = parsed.museum
+  return {
+    token: parsed.token,
+    includeStory: Boolean(parsed.includeStory),
+    createdAt: parsed.createdAt,
+    updatedAt: parsed.updatedAt,
+    museum: {
+      museumId: rawMuseum.id || null,
+      story: parsed.includeStory ? rawMuseum.story || '' : '',
+      language: normalizeLanguage(rawMuseum.language),
+      gender: '',
+      title: 'Shared Exhibition',
+      alternateLives: (rawMuseum.alternateLives || []).map((life, index) => {
+        const backgroundImage = resolveLifeBackground(life)
+        return {
+          ...life,
+          id: life.id || `shared-life-${index}`,
+          dbId: null,
+          image: backgroundImage,
+          backgroundImage,
+        }
+      }),
+      butterflyEffect: Array.isArray(rawMuseum.butterflyEffect)
+        ? rawMuseum.butterflyEffect
+        : defaultButterflyEffect,
+      possibilities: rawMuseum.possibilities?.actions || rawMuseum.possibilities?.steps
+        ? {
+            summary: rawMuseum.possibilities.summary || '',
+            actions: rawMuseum.possibilities.actions || rawMuseum.possibilities.steps,
+          }
+        : defaultPossibilities,
+      savedActions: [],
+      savedActionsLoaded: true,
+      isFallback: false,
+      isShared: true,
+    },
+  }
 }

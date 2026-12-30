@@ -1,4 +1,6 @@
 import { ConverseCommand, type BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';
+import { emitBedrockEmf } from '../_shared/metrics';
+import { buildLanguageInstruction, normalizeLanguage } from '../_shared/languages';
 
 type Life = {
   id: string;
@@ -92,40 +94,81 @@ function threshold(name: string, fallback: number): number {
 }
 
 async function evaluate(client: BedrockRuntimeClient, modelId: string, story: string, lives: Life[]) {
-  const response = await client.send(new ConverseCommand({
-    modelId,
-    system: [{ text: `Evaluate the supplied three alternate lives as an editorial quality check. Compare uniqueness across all three. Assess personality consistency across bio, letter, memories, goals and personaPrompt; narrative timeline plausibility; and direct relevance to the original story. Be conservative about contradictions and do not infer personal facts absent from the story. Return STRICT JSON only: {"evaluations":[{"lifeId":"...","scores":{"personalityConsistency":0,"uniqueness":0,"narrativeCoherence":0,"originalStoryRelevance":0},"issues":[{"category":"PERSONALITY_CONSISTENCY|UNIQUENESS|NARRATIVE_COHERENCE|ORIGINAL_STORY_RELEVANCE","severity":"LOW|MEDIUM|HIGH","description":"brief user-safe finding"}],"strengths":["brief"],"recommendations":["specific edit"]}]}. Scores are integers 0-100. Do not include reasoning or hidden analysis. Uniqueness is comparative, and each life receives its own relative score.` }],
-    messages: [{ role: 'user', content: [{ text: JSON.stringify({ story: story.slice(0, 600), alternateLives: lives }) }] }],
-    inferenceConfig: { maxTokens: 1500, temperature: 0.1 },
-  }));
-  const text = response.output?.message?.content?.find((block) => typeof block.text === 'string')?.text ?? '';
-  if (!text) throw new Error('Bedrock returned an empty evaluation.');
-  return validateEvaluation(jsonFrom(text), lives);
+  const callStart = Date.now();
+  try {
+    const response = await client.send(new ConverseCommand({
+      modelId,
+      system: [{ text: `Evaluate the supplied three alternate lives as an editorial quality check. Compare uniqueness across all three. Assess personality consistency across bio, letter, memories, goals and personaPrompt; narrative coherence; and direct relevance to the original story. Be conservative about contradictions and do not infer personal facts absent from the story. Return STRICT JSON only: {"evaluations":[{"lifeId":"...","scores":{"personalityConsistency":0,"uniqueness":0,"narrativeCoherence":0,"originalStoryRelevance":0},"issues":[{"category":"PERSONALITY_CONSISTENCY|UNIQUENESS|NARRATIVE_COHERENCE|ORIGINAL_STORY_RELEVANCE","severity":"LOW|MEDIUM|HIGH","description":"brief user-safe finding"}],"strengths":["brief"],"recommendations":["specific edit"]}]}. Scores are integers 0-100. Do not include reasoning or hidden analysis. Uniqueness is comparative, and each life receives its own relative score.` }],
+      messages: [{ role: 'user', content: [{ text: JSON.stringify({ story: story.slice(0, 600), alternateLives: lives }) }] }],
+      inferenceConfig: { maxTokens: 1200, temperature: 0.1 },
+    }));
+    emitBedrockEmf({
+      functionName: 'generate-museum',
+      modelId,
+      operation: 'evaluateMuseum',
+      inputTokens: response.usage?.inputTokens,
+      outputTokens: response.usage?.outputTokens,
+      latencyMs: Date.now() - callStart,
+    });
+    const text = response.output?.message?.content?.find((block) => typeof block.text === 'string')?.text ?? '';
+    if (!text) throw new Error('Bedrock returned an empty evaluation.');
+    return validateEvaluation(jsonFrom(text), lives);
+  } catch (error) {
+    emitBedrockEmf({
+      functionName: 'generate-museum',
+      modelId,
+      operation: 'evaluateMuseum',
+      latencyMs: Date.now() - callStart,
+      error: true,
+    });
+    throw error;
+  }
 }
 
 export async function evaluateAndImprove(
-  client: BedrockRuntimeClient, modelId: string, story: string, initialLives: Life[],
+  client: BedrockRuntimeClient,
+  scoringModelId: string,
+  story: string,
+  initialLives: Life[],
+  repairModelId = scoringModelId,
+  language = 'en',
 ): Promise<{ lives: Life[]; evaluation: MuseumEvaluation }> {
+  if (process.env.SKIP_EVALUATION === 'true') {
+    return {
+      lives: initialLives,
+      evaluation: { overallScore: null, status: 'UNAVAILABLE', evaluations: [], attempts: 0 },
+    };
+  }
   const startedAt = Date.now();
   const excellent = threshold('EVALUATION_EXCELLENT_THRESHOLD', 90);
   const good = threshold('EVALUATION_GOOD_THRESHOLD', 80);
   const pass = threshold('EVALUATION_PASS_THRESHOLD', 70);
   const configuredRetries = Number(process.env.EVALUATION_RETRY_LIMIT ?? 1);
   const retryLimit = Number.isFinite(configuredRetries) ? Math.max(0, Math.min(1, configuredRetries)) : 1;
+  const targetLang = normalizeLanguage(language);
   let lives = initialLives;
   try {
-    let evaluations = await evaluate(client, modelId, story, lives);
+    let evaluations = await evaluate(client, scoringModelId, story, lives);
     let attempts = 0;
     const needsWork = evaluations.filter((row) => row.overallScore < pass);
     if (needsWork.length && retryLimit > 0) {
       const originalLives = lives;
+      const repairStart = Date.now();
       try {
         const response = await client.send(new ConverseCommand({
-          modelId,
-          system: [{ text: 'Make only targeted edits to the requested alternate lives and fields. Preserve strong writing and all unrelated content. Address the listed issues, keep chronology plausible, retain supplied user story facts only, and keep career/theme fields consistent. Return STRICT JSON only as {"alternateLives":[{"id":"existing-id","bio":"updated full bio","letter":"updated full letter","memories":[{"caption":"...","image":"existing local image path"}],"goals":[{"title":"...","year":"...","complete":true}],"personaPrompt":"updated full prompt"}]}. Include exactly the requested IDs. Do not include analysis.' }],
+          modelId: repairModelId,
+          system: [{ text: `Make only targeted edits to the requested alternate lives and fields. Preserve strong writing and all unrelated content. Address the listed issues, keep chronology plausible, retain supplied user story facts only, and keep career/theme fields consistent. ${buildLanguageInstruction(targetLang)} Return STRICT JSON only as {"alternateLives":[{"id":"existing-id","bio":"updated full bio","letter":"updated full letter","memories":[{"caption":"...","image":"existing local image path"}],"goals":[{"title":"...","year":"...","complete":true}],"personaPrompt":"updated full prompt"}]}. Include exactly the requested IDs. Do not include analysis.` }],
           messages: [{ role: 'user', content: [{ text: JSON.stringify({ story: story.slice(0, 600), lives: lives.filter((life) => needsWork.some((row) => row.lifeId === life.id)), evaluations: needsWork }) }] }],
-          inferenceConfig: { maxTokens: 1800, temperature: 0.25 },
+          inferenceConfig: { maxTokens: 1600, temperature: 0.25 },
         }));
+        emitBedrockEmf({
+          functionName: 'generate-museum',
+          modelId: repairModelId,
+          operation: 'repairMuseum',
+          inputTokens: response.usage?.inputTokens,
+          outputTokens: response.usage?.outputTokens,
+          latencyMs: Date.now() - repairStart,
+        });
         const responseText = response.output?.message?.content?.find((block) => typeof block.text === 'string')?.text ?? '';
         const edits = (jsonFrom(responseText) as { alternateLives?: Partial<Life>[] }).alternateLives;
         if (!Array.isArray(edits)) throw new Error('Repair response was malformed.');
@@ -156,11 +199,18 @@ export async function evaluateAndImprove(
             ...(typeof edit.personaPrompt === 'string' ? { personaPrompt: edit.personaPrompt } : {}),
           };
         });
-        const revisedEvaluation = await evaluate(client, modelId, story, revisedLives);
+        const revisedEvaluation = await evaluate(client, scoringModelId, story, revisedLives);
         lives = revisedLives;
         evaluations = revisedEvaluation;
         attempts = 1;
       } catch (error) {
+        emitBedrockEmf({
+          functionName: 'generate-museum',
+          modelId: repairModelId,
+          operation: 'repairMuseum',
+          latencyMs: Date.now() - repairStart,
+          error: true,
+        });
         lives = originalLives;
         console.error('Museum targeted improvement failed; retaining original content.', error);
       }
@@ -187,37 +237,4 @@ export async function evaluateAndImprove(
 
 export function evaluationIssueCategory(dimension: Dimension): string {
   return categoryFor[dimension];
-}
-
-export type TimelineQualityReview = {
-  score: number | null;
-  status: 'STRONG' | 'REVIEW' | 'UNAVAILABLE';
-  issues: string[];
-  recommendations: string[];
-};
-
-export async function evaluateLifeTimeline(
-  client: BedrockRuntimeClient,
-  modelId: string,
-  story: string,
-  life: { title: string; bio: string; goals?: unknown[] },
-  events: unknown[],
-): Promise<TimelineQualityReview> {
-  try {
-    const response = await client.send(new ConverseCommand({
-      modelId,
-      system: [{ text: 'Check whether the supplied imagined life timeline is chronological, age/date plausible, consistent with the established biography and milestones, and has meaningful cause-and-effect. Do not invent facts about the real user. Return strict JSON only: {"score":0,"issues":["short concrete issue"],"recommendations":["targeted correction"]}. Score must be an integer from 0 to 100. Do not provide reasoning.' }],
-      messages: [{ role: 'user', content: [{ text: JSON.stringify({ story: story.slice(0, 600), life, events }) }] }],
-      inferenceConfig: { maxTokens: 500, temperature: 0.1 },
-    }));
-    const text = response.output?.message?.content?.find((block) => typeof block.text === 'string')?.text ?? '';
-    const parsed = jsonFrom(text) as { score?: unknown; issues?: unknown; recommendations?: unknown };
-    if (typeof parsed.score !== 'number' || !Number.isFinite(parsed.score)) throw new Error('Timeline review score was invalid.');
-    const score = Math.max(0, Math.min(100, Math.round(parsed.score)));
-    const list = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').slice(0, 5) : [];
-    return { score, status: score >= 70 ? 'STRONG' : 'REVIEW', issues: list(parsed.issues), recommendations: list(parsed.recommendations) };
-  } catch (error) {
-    console.error('Life timeline quality review failed.', error);
-    return { score: null, status: 'UNAVAILABLE', issues: [], recommendations: [] };
-  }
 }

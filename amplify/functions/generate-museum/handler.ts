@@ -4,8 +4,11 @@ import {
 } from '@aws-sdk/client-bedrock-runtime';
 import type { Handler } from 'aws-lambda';
 import { evaluateAndImprove } from './evaluation';
+import { emitBedrockEmf } from '../_shared/metrics';
+import { getLiteModelId, getProModelId } from '../_shared/models';
+import { buildLanguageInstruction, normalizeLanguage } from '../_shared/languages';
 
-const SCENE_THEME_MAP = {
+export const SCENE_THEME_MAP = {
   creator: '/backgrounds/05-creator.webp',
   explorer: '/backgrounds/05-explorer.webp',
   researcher: '/backgrounds/05-researcher.webp',
@@ -16,28 +19,7 @@ const SCENE_THEME_MAP = {
   gallery: '/backgrounds/05-default.webp',
 } as const;
 
-type SceneTheme = keyof typeof SCENE_THEME_MAP;
-
-const MEMORY_THUMBNAIL_SETS = [
-  [
-    '/backgrounds/02-story-input.webp',
-    '/backgrounds/06-possibilities.webp',
-    '/backgrounds/03-generation-portal.webp',
-    '/backgrounds/01-landing.webp',
-  ],
-  [
-    '/backgrounds/01-landing.webp',
-    '/backgrounds/06-possibilities.webp',
-    '/backgrounds/03-generation-portal.webp',
-    '/backgrounds/05-director.webp',
-  ],
-  [
-    '/backgrounds/03-generation-portal.webp',
-    '/backgrounds/04-gallery-hall.webp',
-    '/backgrounds/01-landing.webp',
-    '/backgrounds/06-possibilities.webp',
-  ],
-] as const;
+export type SceneTheme = keyof typeof SCENE_THEME_MAP;
 
 const VALID_ICONS = new Set(['film', 'globe', 'play', 'sparkle', 'compass']);
 const VALID_ACCENTS = new Set(['warm', 'cyan', 'blue']);
@@ -51,6 +33,7 @@ interface GenerateMuseumEvent {
   arguments?: {
     story?: string;
     gender?: string;
+    language?: string;
   };
 }
 
@@ -97,6 +80,7 @@ interface RawActionItem {
 }
 
 interface RawMuseumPayload {
+  title?: string;
   alternateLives?: RawAlternateLife[];
   butterflyEffect?: RawButterflyStep[];
   possibilities?: {
@@ -128,12 +112,25 @@ function slugify(value: string, fallback: string): string {
   return slug || fallback;
 }
 
-function inferSceneTheme(life: RawAlternateLife): SceneTheme {
-  const explicit = life.sceneTheme?.trim().toLowerCase() as SceneTheme | undefined;
-  if (explicit && explicit in SCENE_THEME_MAP) {
-    return explicit;
-  }
+const OUT_OF_LIST_CAREER_PATTERN =
+  /\b(batsm[ae]n|cricketer?|footballer|soccer|rac(?:er|ing)|motorsport|athlete|olympian|pilot|aviator|astronaut|cosmonaut|lawyer|attorney|barrister|judge|finance|banker|trader|accountant|police|officer|soldier|military)\b/;
 
+export function extractActivePivotText(text: string): string | null {
+  if (!text) return null;
+  const pivotClause = text.match(
+    /(?:\bturned\b|\bbecame\b|\bbecoming\b|\bnow(?:\s+(?:a|an))?\b|\bto\s+become\b|\binto\b)\s+(.+)$/i,
+  );
+  if (pivotClause?.[1]) {
+    return pivotClause[1].trim();
+  }
+  const fromToClause = text.match(/\bfrom\s+.+?\s+\bto\s+([^.,;!?]+)$/i);
+  if (fromToClause?.[1]) {
+    return fromToClause[1].trim();
+  }
+  return null;
+}
+
+export function inferSceneTheme(life: RawAlternateLife): SceneTheme {
   const primaryText = [life.title, life.tagline, life.subtitle]
     .filter(Boolean)
     .join(' ')
@@ -143,59 +140,96 @@ function inferSceneTheme(life: RawAlternateLife): SceneTheme {
     .join(' ')
     .toLowerCase();
 
-  if (
-    /\b(batsm[ae]n|cricketer?|footballer|soccer|rac(?:er|ing)|motorsport|athlete|olympian|pilot|aviator|astronaut|cosmonaut|lawyer|attorney|barrister|judge|finance|banker|trader)\b/.test(
-      primaryText,
-    )
-  ) {
-    return 'gallery';
-  }
-
   const matchTheme = (text: string): SceneTheme | null => {
     if (
-      /\b(filmmaker|cinema maker|cinematographer|screenwriter|video producer)\b/.test(text) ||
-      (/\bdirector\b/.test(text) && /\b(film|cinema|movie|screenwrit|video|documentary)\b/.test(text))
-    ) {
-      return 'director';
-    }
-    if (/\b(musician|singer|composer|instrumentalist|vocalist|audio producer|sound architect|dj)\b/.test(text)) {
-      return 'musician';
-    }
-    if (/\b(chef|baker|restaurateur|barista|culinary artist|vintner|winemaker|sommelier)\b/.test(text)) {
-      return 'culinary';
-    }
-    if (
-      /\b(teacher|educator|mentor|social worker|civic organizer|civic leader|nonprofit organizer|community organizer|community leader)\b/.test(
+      /\b(music|musical|musician|singer|songwriter|songsmith|lyricist|composer|vocalist|instrumentalist|(?:audio|music|record|sound)\s+producer|sound\s+(?:architect|designer)|pianist|guitarist|violinist|cellist|drummer|rapper|dj|band|bandleader|orchestra|conductor|choir|melodist|recording\s+artist)\b/.test(
         text,
       )
     ) {
-      return 'community';
+      return 'musician';
     }
     if (
-      /\b(scientist|researcher|astronomer|doctor|physician|surgeon|medical researcher|lab engineer|historian|scholar|professor|academic)\b/.test(
+      /\b(filmmaker|film\s*maker|film\s+director|movie\s+director|cinema\s*maker|cinema|cinematographer|screenwriter|film\s+editor|video\s+producer|documentary\s+maker)\b/.test(
+        text,
+      ) ||
+      (/\bdirector\b/.test(text) && /\b(film|cinema|movie|screen(?:writ|play)?|video|documentary)\b/.test(text))
+    ) {
+      return 'director';
+    }
+    if (
+      /\b(explorer|traveler|traveller|mountaineer|(?:adventure|field|wildlife)\s+photographer|wildlife\s+conservationist|sailor|expedition|cartographer|trekker|backpacker|nomadic)\b/.test(
+        text,
+      )
+    ) {
+      return 'explorer';
+    }
+    if (
+      /\b(researcher|scientist|astronomer|astrophysicist|biologist|chemist|physicist|data\s+scientist|doctor|physician|surgeon|medical\s+researcher|lab\s+engineer|historian|scholar|professor|academic|archaeologist)\b/.test(
         text,
       )
     ) {
       return 'researcher';
     }
     if (
-      /\b(architect|visual artist|painter|illustrator|sculptor|designer|software builder|indie founder|founder|writer|author|novelist)\b/.test(
+      /\b(chef|baker|pastry\s+chef|restaurateur|barista|culinary\s+artist|vintner|winemaker|sommelier|food\s+writer)\b/.test(
+        text,
+      )
+    ) {
+      return 'culinary';
+    }
+    if (
+      /\b(teacher|educator|mentor|social\s+worker|counselor|(?:civic|nonprofit|community)\s+(?:organizer|leader)|librarian|humanitarian)\b/.test(
+        text,
+      )
+    ) {
+      return 'community';
+    }
+    if (
+      /\b(architect|visual\s+artist|painter|illustrator|sculptor|(?:graphic|product|ux|ui|fashion)\s+designer|designer|software\s+builder|(?:indie|startup)\s+founder|founder|entrepreneur|writer|author|novelist|poet|journalist)\b/.test(
         text,
       )
     ) {
       return 'creator';
     }
-    if (
-      /\b(traveler|traveller|mountaineer|adventure photographer|field photographer|wildlife conservationist|sailor|field explorer|explorer)\b/.test(
-        text,
-      )
-    ) {
-      return 'explorer';
-    }
     return null;
   };
 
-  return matchTheme(primaryText) ?? matchTheme(fullText) ?? 'gallery';
+  // Evaluate career pivots first ("Banker Turned Baker", "Former Pilot, Now Filmmaker") on destination role.
+  const activePivot = extractActivePivotText(primaryText);
+  if (activePivot) {
+    if (OUT_OF_LIST_CAREER_PATTERN.test(activePivot)) {
+      return 'gallery';
+    }
+    const pivotMatch = matchTheme(activePivot);
+    if (pivotMatch) {
+      return pivotMatch;
+    }
+  }
+
+  // Step 1: Out-of-list professions in primaryText always use the multi-path gallery hall.
+  if (OUT_OF_LIST_CAREER_PATTERN.test(primaryText)) {
+    return 'gallery';
+  }
+
+  // Step 2: Explicit primaryText domain match takes precedence over a generic/wrong sceneTheme.
+  const primaryMatch = matchTheme(primaryText);
+  if (primaryMatch) {
+    return primaryMatch;
+  }
+
+  // Step 3: Valid explicit sceneTheme when not contradicted by Steps 1–2 (essential for non-English titles).
+  const explicit = life.sceneTheme?.trim().toLowerCase() as SceneTheme | undefined;
+  if (explicit && explicit in SCENE_THEME_MAP) {
+    return explicit;
+  }
+
+  // Step 4: Match fullText (bio) only if no out-of-list career is named there either.
+  if (OUT_OF_LIST_CAREER_PATTERN.test(fullText)) {
+    return 'gallery';
+  }
+
+  // Step 5: Fallback to universal multi-path gallery hall.
+  return matchTheme(fullText) ?? 'gallery';
 }
 
 function normalizePayload(raw: RawMuseumPayload) {
@@ -206,13 +240,14 @@ function normalizePayload(raw: RawMuseumPayload) {
 
   const alternateLives = rawLives.map((life, index) => {
     const title = (life.title ?? `Path ${index + 1}`).trim();
-    const thumbnails = MEMORY_THUMBNAIL_SETS[index % MEMORY_THUMBNAIL_SETS.length];
+    const sceneTheme = inferSceneTheme(life);
+    const themeBackground = SCENE_THEME_MAP[sceneTheme];
     const rawMemories = Array.isArray(life.memories) ? life.memories.slice(0, 4) : [];
     const memories = Array.from({ length: 4 }, (_, memoryIndex) => {
       const item = rawMemories[memoryIndex];
       return {
         caption: item?.caption?.trim() || `Memory 0${memoryIndex + 1}`,
-        image: thumbnails[memoryIndex],
+        image: themeBackground,
       };
     });
 
@@ -225,8 +260,6 @@ function normalizePayload(raw: RawMuseumPayload) {
         complete: typeof item?.complete === 'boolean' ? item.complete : goalIndex < 3,
       };
     });
-
-    const sceneTheme = inferSceneTheme(life);
 
     return {
       id: slugify(life.id ?? title, `life-${index + 1}`),
@@ -284,6 +317,7 @@ function normalizePayload(raw: RawMuseumPayload) {
   });
 
   return {
+    title: raw.title?.trim() || '',
     alternateLives,
     butterflyEffect,
     possibilities: {
@@ -308,13 +342,19 @@ export const handler: Handler<GenerateMuseumEvent, string> = async (event) => {
       ? `The user's own gender is "${userGender}". Because each alternate self is another version of the user, write the first-person letter, biography ("bio"), key "memories", and "personaPrompt" using natural ${userGender === 'Female' ? 'female (she/her)' : 'male (he/him)'} voice, pronouns, and lived perspective. NEVER steer career choices, ambitions, or "sceneTheme" room backgrounds based on gender—keep all careers and "sceneTheme" selections driven strictly by the user's dream text.`
       : `No user gender is specified (guest user): keep the alternate self's first-person letter, biography ("bio"), key "memories", and "personaPrompt" gender-neutral without assuming he or she.`;
 
-  const modelId = process.env.BEDROCK_MODEL_ID ?? 'apac.amazon.nova-pro-v1:0';
+  const targetLanguage = normalizeLanguage(event.arguments?.language);
+  const languageRule = buildLanguageInstruction(targetLanguage);
+  const proModelId = getProModelId();
+  const liteModelId = getLiteModelId();
 
   const systemPrompt = `You are the curator of "The Museum of Almost Me", an empathetic interactive virtual museum.
 Given a user's personal dream, crossroads, or "what-if" story, create a deeply personal museum response as STRICT RAW JSON ONLY (no markdown fences, no commentary).
 
+Language requirement: ${languageRule}
+
 The JSON object MUST have this exact structure:
 {
+  "title": "A distinct 3-6 word poetic exhibition title",
   "alternateLives": [
     {
       "id": "kebab-case-id",
@@ -327,10 +367,10 @@ The JSON object MUST have this exact structure:
       "bio": "2-3 evocative sentences in second person ('you').",
       "letter": "3-4 heartfelt sentences from this alternate self to the user.",
       "memories": [
-        { "caption": "2-4 word caption", "image": "/backgrounds/02-story-input.webp" },
-        { "caption": "2-4 word caption", "image": "/backgrounds/06-possibilities.webp" },
-        { "caption": "2-4 word caption", "image": "/backgrounds/03-generation-portal.webp" },
-        { "caption": "2-4 word caption", "image": "/backgrounds/01-landing.webp" }
+        { "caption": "2-4 word caption", "image": "/backgrounds/05-default.webp" },
+        { "caption": "2-4 word caption", "image": "/backgrounds/05-default.webp" },
+        { "caption": "2-4 word caption", "image": "/backgrounds/05-default.webp" },
+        { "caption": "2-4 word caption", "image": "/backgrounds/05-default.webp" }
       ],
       "goals": [
         { "title": "Milestone 1", "year": "2016", "complete": true },
@@ -357,42 +397,64 @@ The JSON object MUST have this exact structure:
 }
 
 Rules:
+- Give the exhibition a distinctive, poetic 3-6 word title. Never repeat the user's prompt verbatim or use a truncated sentence as the title. Vary title phrasing on each generation of the same prompt.
 - alternateLives MUST have exactly 3 distinct, creative paths inspired by the user's story (one directly pursuing the dream, one unexpected adjacent creative/adventurous path, and one blending their actual path with the dream).
 - Classify "sceneTheme" strictly by the persona's ACTUAL profession or lifestyle—ignore poetic metaphors (for example, "a new canvas", "stroke of brilliance", or "on the pitch" for a cricketer must NEVER map to "creator" or "musician"):
-  - "director": Filmmakers, cinema makers, directors, cinematographers, screenwriters, video producers.
-  - "creator": Architects, visual artists, painters, illustrators, designers, software builders, indie founders, writers.
-  - "musician": Musicians, singers, composers, instrumentalists, audio producers, DJs.
-  - "explorer": Travelers, mountaineers, adventure photographers, wildlife conservationists, sailors, field explorers.
-  - "researcher": Scientists, astronomers, doctors, medical researchers, lab engineers, historians, academic scholars.
-  - "culinary": Chefs, bakers, restaurateurs, baristas, culinary artists, vintners.
-  - "community": Teachers, educators, mentors, social workers, civic/nonprofit organizers, community leaders.
-  - "gallery": Default for every other path not listed above—including sports and athletes (cricketers, batsmen, footballers, racers), pilots, astronauts, lawyers, finance, and general or mixed lives.
+  - "director": Filmmakers, cinema makers, film/movie directors, cinematographers, screenwriters, film editors, video producers, documentary makers.
+  - "creator": Architects, visual artists, painters, illustrators, sculptors, designers, software builders, indie/startup founders, entrepreneurs, writers, authors, poets, journalists.
+  - "musician": Musicians, musical artists, songsmiths, songwriters, lyricists, singers, composers, vocalists, instrumentalists, audio/music/record/sound producers, pianists, guitarists, violinists, cellists, drummers, rappers, DJs, bandleaders, conductors.
+  - "explorer": Travelers, mountaineers, adventure/field/wildlife photographers, wildlife conservationists, sailors, expeditions, cartographers, trekkers, backpackers, field explorers.
+  - "researcher": Scientists, researchers, astronomers, physicists, biologists, chemists, data scientists, doctors, surgeons, medical researchers, lab engineers, historians, scholars, professors, archaeologists.
+  - "culinary": Chefs, bakers, pastry chefs, restaurateurs, baristas, culinary artists, vintners, sommeliers, food writers.
+  - "community": Teachers, educators, mentors, social workers, counselors, civic/nonprofit/community organizers, librarians, humanitarians.
+  - "gallery": Default for every other path not listed above—including sports and athletes (cricketers, batsmen, footballers, racers), pilots, astronauts, lawyers, finance, accountants, police/military, and general or mixed lives.
 - ${perspectiveRule}
 - Use distinct "sceneTheme" values across the 3 rooms when the paths belong to different domains above; otherwise use "gallery" whenever a path falls outside those 7 domains.
-- Use only local /backgrounds/*.webp paths for memory images.
+- Use only local /backgrounds/05-*.webp room paths matching each life's sceneTheme for memory images.
 - icons must be one of: "film", "globe", "play", "sparkle", "compass".
 - accents must be one of: "warm", "cyan", "blue".`;
 
-  const response = await bedrock.send(
-    new ConverseCommand({
-      modelId,
-      system: [{ text: systemPrompt }],
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              text: `${userGender ? `User gender: ${userGender}\n` : ''}User story:\n${story.slice(0, 600)}`,
-            },
-          ],
+  const startedAt = Date.now();
+  let response;
+  try {
+    response = await bedrock.send(
+      new ConverseCommand({
+        modelId: proModelId,
+        system: [{ text: systemPrompt }],
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                text: `${userGender ? `User gender: ${userGender}\n` : ''}Language: ${targetLanguage}\nUser story:\n${story.slice(0, 600)}`,
+              },
+            ],
+          },
+        ],
+        inferenceConfig: {
+          maxTokens: 2600,
+          temperature: 0.7,
         },
-      ],
-      inferenceConfig: {
-        maxTokens: 2800,
-        temperature: 0.7,
-      },
-    }),
-  );
+      }),
+    );
+    emitBedrockEmf({
+      functionName: 'generate-museum',
+      modelId: proModelId,
+      operation: 'generateMuseum',
+      inputTokens: response.usage?.inputTokens,
+      outputTokens: response.usage?.outputTokens,
+      latencyMs: Date.now() - startedAt,
+    });
+  } catch (error) {
+    emitBedrockEmf({
+      functionName: 'generate-museum',
+      modelId: proModelId,
+      operation: 'generateMuseum',
+      latencyMs: Date.now() - startedAt,
+      error: true,
+    });
+    throw error;
+  }
 
   const responseText =
     response.output?.message?.content?.find((block) => typeof block.text === 'string')?.text ?? '';
@@ -405,9 +467,11 @@ Rules:
   const normalized = normalizePayload(parsed);
   const evaluationResult = await evaluateAndImprove(
     bedrock,
-    modelId,
+    liteModelId,
     story,
     normalized.alternateLives,
+    proModelId,
+    targetLanguage,
   );
   return JSON.stringify({ ...normalized, alternateLives: evaluationResult.lives, evaluation: evaluationResult.evaluation });
 };

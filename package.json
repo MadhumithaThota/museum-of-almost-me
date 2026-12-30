@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "test:evaluation": "tsx --test amplify/functions/generate-museum/evaluation.test.ts amplify/functions/chat-what-if/handler.test.ts amplify/functions/generation-jobs/handler.test.ts amplify/functions/generation-pipeline/handler.test.ts",
+    "test": "tsx --test amplify/functions/generate-museum/evaluation.test.ts amplify/functions/generate-museum/sceneTheme.test.ts amplify/functions/generate-life-timeline/handler.test.ts amplify/functions/chat-alternate-self/handler.test.ts amplify/functions/chat-what-if/handler.test.ts amplify/functions/generation-jobs/handler.test.ts amplify/functions/generation-pipeline/handler.test.ts amplify/functions/shared-museum/handler.test.ts src/utils/recommendations.test.js src/utils/museumHistory.test.js src/utils/letterPreview.test.js",
+    "test:evaluation": "tsx --test amplify/functions/generate-museum/evaluation.test.ts amplify/functions/generate-museum/sceneTheme.test.ts amplify/functions/generate-life-timeline/handler.test.ts amplify/functions/chat-what-if/handler.test.ts amplify/functions/generation-jobs/handler.test.ts amplify/functions/generation-pipeline/handler.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

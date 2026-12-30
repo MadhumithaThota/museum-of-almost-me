@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import BrandMark from '../components/BrandMark.jsx'
 import Icon from '../components/Icon.jsx'
-import { defaultPossibilities } from '../data/alternateLives.js'
+import {
+  defaultPossibilities,
+  formatPossibilityActions,
+} from '../data/alternateLives.js'
 import {
   createSavedAction,
   deleteSavedAction,
@@ -12,18 +15,25 @@ import {
 function PossibilitiesScreen({
   museumData,
   isAuthenticated,
+  isSharedView = false,
   onExploreAgain,
   onBack,
   onSavedActionsChange,
 }) {
   const possibilities = museumData?.possibilities || defaultPossibilities
-  const actions = Array.isArray(possibilities.actions) && possibilities.actions.length > 0
-    ? possibilities.actions
-    : defaultPossibilities.actions
+  const actions = formatPossibilityActions(possibilities.actions)
+  const rawSummary = String(possibilities.summary || '').trim()
+  const leadSummary =
+    !rawSummary ||
+    rawSummary === 'Even though you chose a different path, your dreams are still within reach!' ||
+    rawSummary === 'Remember, your dream of making a difference is still alive and well.'
+      ? defaultPossibilities.summary
+      : rawSummary
   const museumId = museumData?.museumId || null
+  const alreadyLoaded = Boolean(museumData?.savedActionsLoaded)
 
   const [savedActions, setSavedActions] = useState(museumData?.savedActions || [])
-  const [loadingActions, setLoadingActions] = useState(() => Boolean(museumId))
+  const [loadingActions, setLoadingActions] = useState(() => Boolean(museumId) && !alreadyLoaded && !isSharedView)
   const [savingTitle, setSavingTitle] = useState('')
   const [customTitle, setCustomTitle] = useState('')
   const [actionError, setActionError] = useState('')
@@ -35,7 +45,7 @@ function PossibilitiesScreen({
 
   useEffect(() => {
     let cancelled = false
-    if (!museumId) return undefined
+    if (!museumId || alreadyLoaded || isSharedView) return undefined
 
     listSavedActions(museumId, { isAuthenticated })
       .then((items) => {
@@ -59,7 +69,7 @@ function PossibilitiesScreen({
     return () => {
       cancelled = true
     }
-  }, [museumId, isAuthenticated])
+  }, [museumId, alreadyLoaded, isSharedView, isAuthenticated])
 
   const syncActions = (updater) => {
     setSavedActions((current) => {
@@ -79,8 +89,8 @@ function PossibilitiesScreen({
         {
           museumId,
           title: item.title,
-          subtitle: item.subtitle || '',
-          actionLabel: item.action,
+          subtitle: item.description || item.subtitle || item.timeframe || '',
+          actionLabel: '+ Save step',
         },
         { isAuthenticated },
       )
@@ -161,22 +171,21 @@ function PossibilitiesScreen({
       <div className="possibilities-screen__veil" aria-hidden="true" />
 
       <header className="possibilities-topbar">
-        <BrandMark />
         <button
           className="circle-icon-btn"
           type="button"
           onClick={onBack}
-          aria-label="Close possibilities"
+          aria-label="Go back"
         >
-          <Icon name="close" size={16} />
+          <Icon name="arrow-left" size={16} />
         </button>
+        <BrandMark />
       </header>
 
       <div className="possibilities-content">
+        <p className="eyebrow">BACK IN THE PRESENT</p>
         <h1>Your Present Possibilities</h1>
-        <p className="possibilities-content__lead">
-          {possibilities.summary || defaultPossibilities.summary}
-        </p>
+        <p className="possibilities-content__lead">{leadSummary}</p>
 
         <div className="possibility-cards">
           {actions.map((item) => {
@@ -185,25 +194,30 @@ function PossibilitiesScreen({
 
             return (
               <article className={`possibility-card${isSaved ? ' is-saved' : ''}`} key={item.number || item.title}>
+                <span className="possibility-card__timeframe">{item.timeframe}</span>
                 <span className={`possibility-card__icon possibility-card__icon--${item.accent || 'warm'}`}>
                   <Icon name={item.icon || 'sparkle'} size={22} />
                 </span>
                 <h2>{item.title}</h2>
-                {item.subtitle && <p className="possibility-card__sub">{item.subtitle}</p>}
-                <button
-                  type="button"
-                  disabled={isSaved || isSaving}
-                  onClick={() => handleSaveSuggested(item)}
-                >
-                  <span>{isSaving ? 'Saving...' : isSaved ? 'Saved' : item.action}</span>
-                  <Icon name={isSaved ? 'check' : 'arrow-right'} size={14} />
-                </button>
+                {item.description && <p className="possibility-card__desc">{item.description}</p>}
+                {!isSharedView && (
+                  <button
+                    type="button"
+                    disabled={isSaved || isSaving}
+                    aria-pressed={isSaved}
+                    aria-label={isSaved ? `${item.title} saved` : `Save step: ${item.title}`}
+                    onClick={() => handleSaveSuggested(item)}
+                  >
+                    <span>{isSaving ? 'Saving...' : isSaved ? '✓ Saved' : '+ Save step'}</span>
+                  </button>
+                )}
               </article>
             )
           })}
         </div>
 
-        <section className="saved-actions-panel" aria-label="Saved next steps">
+        {!isSharedView && (
+          <section className="saved-actions-panel" aria-label="Saved next steps">
           <div className="saved-actions-panel__header">
             <h2>Saved Next Steps</h2>
             <span>{savedActions.length} saved</span>
@@ -264,10 +278,11 @@ function PossibilitiesScreen({
             </button>
           </form>
         </section>
+        )}
 
         <button className="button possibilities-restart" type="button" onClick={onExploreAgain}>
-          <span>Explore Again</span>
-          <Icon name="refresh" size={15} />
+          <span>{isSharedView ? 'Create Your Own Museum' : 'Start a new story'}</span>
+          <Icon name="compass" size={15} />
         </button>
       </div>
     </section>

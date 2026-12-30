@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import AuthModal from './components/AuthModal.jsx'
+import AccountBar from './components/AccountBar.jsx'
+import ExhibitionHistoryDrawer from './components/ExhibitionHistoryDrawer.jsx'
 import LandingScreen from './screens/LandingScreen.jsx'
 import StoryScreen from './screens/StoryScreen.jsx'
 import GenerationScreen from './screens/GenerationScreen.jsx'
@@ -8,15 +10,20 @@ import DetailScreen from './screens/DetailScreen.jsx'
 import PossibilitiesScreen from './screens/PossibilitiesScreen.jsx'
 import ButterflyScreen from './screens/ButterflyScreen.jsx'
 import LifeTimelineScreen from './screens/LifeTimelineScreen.jsx'
-import { generateBranchTimeline, saveButterflyBranch } from './services/museumApi.js'
 import {
   GUEST_USER,
   buildFallbackMuseum,
+  fetchSharedMuseum,
+  generateBranchTimeline,
   listUserMuseums,
+  listRecentChats,
   loadAuthenticatedUser,
   loadMuseumById,
+  saveButterflyBranch,
   signOutAccount,
 } from './services/museumApi.js'
+import { normalizeLanguage } from './data/alternateLives.js'
+import { createGenerationRequestKey, readHistoryMeta, writeChatRecency, writeMuseumOpenedAt } from './utils/museumHistory.js'
 import './App.css'
 
 const SESSION_STATE_KEY = 'museum_active_session_v1'
@@ -25,6 +32,14 @@ const PERSISTABLE_SCREENS = new Set(['landing', 'story', 'gallery', 'detail', 'p
 function getRequestedMuseumId() {
   try {
     return new URLSearchParams(window.location.search).get('museumId')?.trim() || ''
+  } catch {
+    return ''
+  }
+}
+
+function getRequestedShareToken() {
+  try {
+    return new URLSearchParams(window.location.search).get('share')?.trim() || ''
   } catch {
     return ''
   }
@@ -44,11 +59,22 @@ function syncUrlMuseumId(museumId) {
   }
 }
 
+function clearShareTokenFromUrl() {
+  try {
+    const url = new URL(window.location.href)
+    url.searchParams.delete('share')
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+  } catch {
+    // Ignore history errors
+  }
+}
+
 function loadPersistedSessionState() {
   const fallback = buildFallbackMuseum('')
   const defaults = {
     screen: 'landing',
     story: '',
+    language: 'en',
     museumData: fallback,
     selectedLifeIndex: 0,
     galleryTab: 'lives',
@@ -81,6 +107,7 @@ function loadPersistedSessionState() {
     return {
       screen,
       story: typeof parsed?.story === 'string' ? parsed.story : '',
+      language: normalizeLanguage(parsed?.language),
       museumData,
       selectedLifeIndex,
       galleryTab: typeof parsed?.galleryTab === 'string' ? parsed.galleryTab : 'lives',
@@ -99,12 +126,18 @@ function App() {
   const [initialState] = useState(() => loadPersistedSessionState())
   const [screen, setScreen] = useState(initialState.screen)
   const [story, setStory] = useState(initialState.story)
+  const [language, setLanguage] = useState(initialState.language)
   const [storyError, setStoryError] = useState('')
   const [museumData, setMuseumData] = useState(initialState.museumData)
+  const [isSharedView, setIsSharedView] = useState(() => Boolean(getRequestedShareToken()))
+  const [sharedError, setSharedError] = useState('')
   const [selectedLifeIndex, setSelectedLifeIndex] = useState(initialState.selectedLifeIndex)
   const [galleryTab, setGalleryTab] = useState(initialState.galleryTab)
   const [detailTab, setDetailTab] = useState(initialState.detailTab)
   const [possibilitiesFrom, setPossibilitiesFrom] = useState(initialState.possibilitiesFrom)
+  const [timelineFrom, setTimelineFrom] = useState('gallery')
+  const timelineRequestsRef = useRef(new Map())
+  const inFlightTimelineIdsRef = useRef(new Set())
   const [generationJobId, setGenerationJobId] = useState(initialState.generationJobId)
   const [generationJobStory, setGenerationJobStory] = useState(initialState.generationJobStory)
   const [generationRequestKey, setGenerationRequestKey] = useState(initialState.generationRequestKey)
@@ -113,6 +146,7 @@ function App() {
   const [initialWhatIfEvent, setInitialWhatIfEvent] = useState(null)
 
   useEffect(() => {
+    if (isSharedView) return
     try {
       const safeScreen = screen === 'generation' ? 'story' : screen
       window.sessionStorage.setItem(
@@ -120,6 +154,7 @@ function App() {
         JSON.stringify({
           screen: safeScreen,
           story,
+          language,
           museumData,
           selectedLifeIndex,
           galleryTab,
@@ -133,7 +168,7 @@ function App() {
     } catch {
       // Ignore storage quota / privacy mode errors
     }
-  }, [screen, story, museumData, selectedLifeIndex, galleryTab, detailTab, possibilitiesFrom, generationJobId, generationJobStory, generationRequestKey])
+  }, [isSharedView, screen, story, language, museumData, selectedLifeIndex, galleryTab, detailTab, possibilitiesFrom, generationJobId, generationJobStory, generationRequestKey])
 
   const [user, setUser] = useState({
     status: 'loading',
@@ -150,10 +185,38 @@ function App() {
   const [savedMuseums, setSavedMuseums] = useState([])
   const [loadingMuseums, setLoadingMuseums] = useState(false)
   const [museumsError, setMuseumsError] = useState('')
-  const [openingMuseumId, setOpeningMuseumId] = useState('')
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyMeta, setHistoryMeta] = useState({})
+  const [recentChats, setRecentChats] = useState([])
+  const [loadingRecentChats, setLoadingRecentChats] = useState(false)
+  const [historyChatError, setHistoryChatError] = useState('')
+  const chatsLoadedRef = useRef(false)
 
   const isAuthenticated = user.status === 'authenticated'
   const userGender = user.gender || ''
+
+  const openHistory = async () => {
+    setHistoryOpen(true)
+    if (!isAuthenticated || chatsLoadedRef.current) return
+    chatsLoadedRef.current = true
+    setLoadingRecentChats(true)
+    setHistoryChatError('')
+    try {
+      const nextChats = await listRecentChats({ isAuthenticated: true })
+      let nextMeta = readHistoryMeta(user.userId)
+      for (const chat of nextChats) nextMeta = writeChatRecency(user.userId, chat.lifeId, chat.lastChattedAt)
+      setHistoryMeta(nextMeta)
+      setRecentChats(nextChats.map((chat) => ({
+        ...chat,
+        lastChattedAt: nextMeta.chats?.[chat.lifeId] || chat.lastChattedAt,
+      })))
+    } catch (err) {
+      chatsLoadedRef.current = false
+      setHistoryChatError(err?.message || 'Unable to load previous chats.')
+    } finally {
+      setLoadingRecentChats(false)
+    }
+  }
 
   const refreshSavedMuseums = useCallback(async (authed) => {
     if (!authed) {
@@ -182,6 +245,10 @@ function App() {
       prevUserIdRef.current = nextUser.userId
 
       setUser(nextUser)
+      setHistoryMeta(readHistoryMeta(nextUser.userId))
+      setRecentChats([])
+      setHistoryChatError('')
+      chatsLoadedRef.current = false
 
       const pendingMuseumId = pendingMuseumIdRef.current
       if (pendingMuseumId) {
@@ -227,6 +294,9 @@ function App() {
       setGenerationJobStory('')
       setGenerationRequestKey('')
       setUser(GUEST_USER)
+      setHistoryMeta({})
+      setRecentChats([])
+      chatsLoadedRef.current = false
       syncUrlMuseumId('')
       setScreen('landing')
       await refreshSavedMuseums(false)
@@ -250,11 +320,39 @@ function App() {
       if (cancelled) return
       prevUserIdRef.current = nextUser.userId
       setUser(nextUser)
+      setHistoryMeta(readHistoryMeta(nextUser.userId))
+      setRecentChats([])
+      setHistoryChatError('')
+      chatsLoadedRef.current = false
+
+      const requestedShareToken = getRequestedShareToken()
+      if (requestedShareToken) {
+        try {
+          const shared = await fetchSharedMuseum(requestedShareToken, { isAuthenticated: authed })
+          if (!cancelled) {
+            setIsSharedView(true)
+            setSharedError('')
+            setStory(shared.museum.story || '')
+            setLanguage(normalizeLanguage(shared.museum.language))
+            setMuseumData(shared.museum)
+            setSelectedLifeIndex(0)
+            setGalleryTab('lives')
+            setDetailTab('letter')
+            setScreen('gallery')
+          }
+        } catch (err) {
+          if (!cancelled) {
+            setIsSharedView(true)
+            setSharedError(err?.message || 'This shared exhibition could not be loaded.')
+            setScreen('landing')
+          }
+        }
+        return
+      }
 
       if (!authed) {
         setScreen('landing')
         setSavedMuseums([])
-        setLoadingMuseums(false)
         if (pendingMuseumIdRef.current) {
           setShowAuthModal(true)
         }
@@ -268,6 +366,7 @@ function App() {
           const loaded = await loadMuseumById(requestedMuseumId, { isAuthenticated: true })
           if (!cancelled) {
             setStory(loaded.story || '')
+            setLanguage(normalizeLanguage(loaded.language))
             setMuseumData({
               ...loaded,
               gender: loaded.gender || nextUser.gender || '',
@@ -285,9 +384,9 @@ function App() {
         }
       }
 
-      setLoadingMuseums(true)
       setMuseumsError('')
 
+      setLoadingMuseums(true)
       try {
         const items = await listUserMuseums({ isAuthenticated: true })
         if (!cancelled) setSavedMuseums(items)
@@ -316,6 +415,9 @@ function App() {
       setGenerationRequestKey('')
       syncUrlMuseumId('')
       setUser(GUEST_USER)
+      setHistoryMeta({})
+      setRecentChats([])
+      chatsLoadedRef.current = false
       setMuseumData(buildFallbackMuseum(''))
       setStory('')
       setSelectedLifeIndex(0)
@@ -350,7 +452,7 @@ function App() {
     }
     setGenerationJobId('')
     setGenerationJobStory(story)
-    setGenerationRequestKey(globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    setGenerationRequestKey(createGenerationRequestKey())
     setScreen('generation')
   }
 
@@ -358,6 +460,7 @@ function App() {
     setGenerationJobId('')
     setGenerationJobStory('')
     setGenerationRequestKey('')
+    setLanguage(normalizeLanguage(generated?.language || language))
     setMuseumData(generated)
     setSelectedLifeIndex(0)
     setGalleryTab('lives')
@@ -372,23 +475,44 @@ function App() {
       setShowAuthModal(true)
       return
     }
-    setOpeningMuseumId(museumRecord.id)
     setMuseumsError('')
     try {
       const loaded = await loadMuseumById(museumRecord, { isAuthenticated })
       setStory(loaded.story || '')
+      setLanguage(normalizeLanguage(loaded.language))
       setMuseumData({
         ...loaded,
         gender: loaded.gender || userGender,
       })
       setSelectedLifeIndex(0)
       setGalleryTab('lives')
+      setHistoryMeta(writeMuseumOpenedAt(user.userId, loaded.museumId))
+      setHistoryOpen(false)
       syncUrlMuseumId(loaded.museumId)
       setScreen('gallery')
     } catch (err) {
       setMuseumsError(err?.message || 'Could not open that museum exhibition.')
-    } finally {
-      setOpeningMuseumId('')
+    }
+  }
+
+  const handleOpenHistoryChat = async (chat) => {
+    const museumRecord = savedMuseums.find((museum) => museum.id === chat.museumId)
+    if (!museumRecord) return
+    try {
+      const loaded = await loadMuseumById(museumRecord, { isAuthenticated: true })
+      const index = loaded.alternateLives.findIndex((life) => life.dbId === chat.lifeId)
+      if (index < 0) return
+      setStory(loaded.story || '')
+      setLanguage(normalizeLanguage(loaded.language))
+      setMuseumData({ ...loaded, gender: loaded.gender || userGender })
+      setSelectedLifeIndex(index)
+      setDetailTab('chat')
+      setHistoryMeta(writeMuseumOpenedAt(user.userId, loaded.museumId))
+      syncUrlMuseumId(loaded.museumId)
+      setHistoryOpen(false)
+      setScreen('detail')
+    } catch (err) {
+      setHistoryChatError(err?.message || 'Could not open that conversation.')
     }
   }
 
@@ -434,6 +558,7 @@ function App() {
     const timeline = await generateBranchTimeline({
       life: selectedLife,
       museumStory: museumData.story,
+      language: museumData.language || language,
       currentEvent,
       currentDecision: decision,
       priorEvents: selectedLife.timeline?.events || [],
@@ -464,13 +589,14 @@ function App() {
   const handleTimelineUpdated = useCallback((lifeId, timeline) => {
     setMuseumData((current) => ({
       ...current,
-      alternateLives: current.alternateLives.map((life) => life.id === lifeId ? { ...life, timeline } : life),
+      alternateLives: current.alternateLives.map((life) => life.id === lifeId || life.dbId === lifeId ? { ...life, timeline } : life),
     }))
   }, [])
 
-  const openLifeTimeline = (life) => {
+  const openLifeTimeline = (life, from = 'gallery') => {
     const index = museumData.alternateLives.findIndex((item) => item.id === life.id)
     setSelectedLifeIndex(index >= 0 ? index : 0)
+    setTimelineFrom(from === 'detail' ? 'detail' : 'gallery')
     setScreen('timeline')
   }
 
@@ -496,14 +622,28 @@ function App() {
     setSelectedLifeIndex(0)
     setGalleryTab('lives')
     setPossibilitiesFrom('detail')
+    setInitialButterflyEvent(null)
+    setInitialButterflyBranchId('')
+    setInitialWhatIfEvent(null)
     setScreen('landing')
+  }
+
+  const exitSharedView = () => {
+    clearShareTokenFromUrl()
+    setIsSharedView(false)
+    setSharedError('')
+    setMuseumData(buildFallbackMuseum(''))
+    setStory('')
+    setScreen(isAuthenticated ? 'story' : 'landing')
   }
 
   const selectedLife =
     museumData.alternateLives[selectedLifeIndex] || museumData.alternateLives[0]
 
-  const activeScreen =
-    user.status === 'guest'
+  const allowedSharedScreens = new Set(['gallery', 'detail', 'timeline', 'possibilities'])
+  const activeScreen = isSharedView
+    ? (sharedError ? 'landing' : allowedSharedScreens.has(screen) ? screen : 'gallery')
+    : user.status === 'guest'
       ? 'landing'
       : user.status === 'loading' && screen !== 'landing'
         ? 'loading'
@@ -511,6 +651,12 @@ function App() {
 
   return (
     <main className="museum-app">
+      {isSharedView && sharedError && (
+        <div className="shared-banner shared-banner--error" role="alert">
+          <span>{sharedError}</span>
+          <button type="button" onClick={exitSharedView}>Explore the Museum</button>
+        </div>
+      )}
       {activeScreen === 'loading' && <section className="landing-screen" aria-busy="true" />}
       {activeScreen === 'landing' && (
         <LandingScreen
@@ -526,6 +672,8 @@ function App() {
       {activeScreen === 'story' && isAuthenticated && (
         <StoryScreen
           story={story}
+          language={language}
+          onLanguageChange={setLanguage}
           error={storyError}
           onStoryChange={(value) => {
             setStory(value)
@@ -537,10 +685,8 @@ function App() {
           onOpenAuth={() => setShowAuthModal(true)}
           onSignOut={handleSignOut}
           savedMuseums={savedMuseums}
-          loadingMuseums={loadingMuseums}
-          museumsError={museumsError}
-          openingMuseumId={openingMuseumId}
-          onOpenSavedMuseum={handleOpenSavedMuseum}
+          savedActions={museumData?.savedActions || []}
+          onOpenHistory={openHistory}
           generationJobId={generationJobId}
           onResumeGeneration={() => {
             setStory(generationJobStory)
@@ -552,6 +698,7 @@ function App() {
         <GenerationScreen
           story={story}
           userGender={userGender}
+          language={language}
           isAuthenticated={isAuthenticated}
           jobId={generationJobId}
           idempotencyKey={generationRequestKey}
@@ -563,14 +710,13 @@ function App() {
           onBack={() => setScreen('story')}
         />
       )}
-      {activeScreen === 'gallery' && isAuthenticated && (
+      {activeScreen === 'gallery' && (isAuthenticated || isSharedView) && (
         <GalleryScreen
           museumData={museumData}
           activeTab={galleryTab}
           onTabChange={setGalleryTab}
           onSelectLife={openLife}
-          onExploreTimeline={openLifeTimeline}
-          onBack={() => setScreen('story')}
+          onBack={() => (isSharedView ? exitSharedView() : setScreen('story'))}
           onPossibilities={() => {
             setPossibilitiesFrom('gallery')
             setScreen('possibilities')
@@ -581,6 +727,7 @@ function App() {
             setInitialButterflyBranchId('')
             setScreen('butterfly')
           }}
+          isSharedView={isSharedView}
           user={user}
           onOpenAuth={() => setShowAuthModal(true)}
           onSignOut={handleSignOut}
@@ -591,34 +738,39 @@ function App() {
           key={`${museumData.museumId || 'sample'}-${selectedLife.dbId || selectedLife.id}`}
           life={selectedLife}
           museumId={museumData.museumId}
-          museumStory={museumData.story}
+          language={museumData.language || language}
           initialEvent={initialButterflyEvent}
           initialBranchId={initialButterflyBranchId}
           isAuthenticated={isAuthenticated}
           onBack={() => setScreen(initialButterflyEvent ? 'timeline' : 'gallery')}
         />
       )}
-      {activeScreen === 'timeline' && isAuthenticated && (
+      {activeScreen === 'timeline' && (isAuthenticated || isSharedView) && (
         <LifeTimelineScreen
           lives={museumData.alternateLives}
           initialLifeId={selectedLife?.id}
           museumStory={museumData.story}
           isAuthenticated={isAuthenticated}
-          onBack={() => setScreen('gallery')}
+          isSharedView={isSharedView}
+          onBack={() => setScreen(timelineFrom)}
           onTimelineUpdated={handleTimelineUpdated}
+          timelineRequestsRef={timelineRequestsRef}
+          inFlightTimelineIdsRef={inFlightTimelineIdsRef}
           onOpenLife={(life) => openLife(life, 'letter')}
           onExploreBranch={exploreTimelineBranch}
           onStartWhatIf={startWhatIfFromTimeline}
         />
       )}
-      {activeScreen === 'detail' && isAuthenticated && selectedLife && (
+      {activeScreen === 'detail' && (isAuthenticated || isSharedView) && selectedLife && (
         <DetailScreen
-          key={`${selectedLife.dbId || selectedLife.id}-${user.userId || 'guest'}`}
+          key={`${selectedLife.dbId || selectedLife.id}-${user.userId || 'guest'}-${isSharedView ? 'shared' : 'own'}`}
           life={selectedLife}
           museumId={museumData.museumId}
           user={user}
           userGender={museumData.gender || userGender}
+          language={museumData.language || language}
           isAuthenticated={isAuthenticated}
+          isSharedView={isSharedView}
           activeTab={detailTab}
           museumStory={museumData.story}
           initialWhatIfEvent={initialWhatIfEvent}
@@ -626,6 +778,7 @@ function App() {
           onTimelineUpdated={handleTimelineUpdated}
           onTabChange={setDetailTab}
           onBack={() => setScreen('gallery')}
+          onOpenLifeTimeline={() => openLifeTimeline(selectedLife, 'detail')}
           onContinue={() => {
             setPossibilitiesFrom('detail')
             setScreen('possibilities')
@@ -633,16 +786,34 @@ function App() {
           onMemoriesUpdated={handleMemoriesUpdated}
         />
       )}
-      {activeScreen === 'possibilities' && isAuthenticated && (
+      {activeScreen === 'possibilities' && (isAuthenticated || isSharedView) && (
         <PossibilitiesScreen
-          key={museumData.museumId || 'sample'}
+          key={`${museumData.museumId || 'sample'}-${isSharedView ? 'shared' : 'own'}`}
           museumData={museumData}
           isAuthenticated={isAuthenticated}
-          onExploreAgain={startAgain}
+          isSharedView={isSharedView}
+          onExploreAgain={() => (isSharedView ? exitSharedView() : startAgain())}
           onBack={() => setScreen(possibilitiesFrom)}
           onSavedActionsChange={handleSavedActionsChange}
         />
       )}
+
+      {isAuthenticated && !isSharedView && !['landing', 'story', 'gallery', 'loading', 'generation'].includes(activeScreen) && (
+        <div className="account-global"><AccountBar user={user} onSignOut={handleSignOut} /></div>
+      )}
+      <ExhibitionHistoryDrawer
+        open={historyOpen}
+        museums={savedMuseums}
+        loadingMuseums={loadingMuseums}
+        chats={recentChats}
+        loadingChats={loadingRecentChats}
+        chatError={historyChatError}
+        exhibitionError={museumsError}
+        meta={historyMeta}
+        onClose={() => setHistoryOpen(false)}
+        onOpenMuseum={handleOpenSavedMuseum}
+        onOpenChat={handleOpenHistoryChat}
+      />
 
       {showAuthModal && (
         <AuthModal

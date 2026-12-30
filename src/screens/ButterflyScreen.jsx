@@ -4,7 +4,7 @@ import { deleteButterflyBranch, generateBranchTimeline, listButterflyBranches, s
 
 const stages = [['moment', 'The Moment'], ['ripple', 'The Ripple'], ['echo', 'The Echo']]
 
-function ButterflyScreen({ life, museumId, museumStory, initialEvent = null, initialBranchId = '', isAuthenticated, onBack }) {
+function ButterflyScreen({ life, museumId, museumStory, language = 'en', initialEvent = null, initialBranchId = '', isAuthenticated, onBack }) {
   const [events, setEvents] = useState([])
   const [branches, setBranches] = useState([])
   const [activeBranch, setActiveBranch] = useState(null)
@@ -30,6 +30,7 @@ function ButterflyScreen({ life, museumId, museumStory, initialEvent = null, ini
           const timeline = await generateBranchTimeline({
             life,
             museumStory,
+            language,
             currentEvent: initialEvent,
             currentDecision: 'Explore a different choice from this moment',
             priorEvents: life.timeline?.events || [],
@@ -39,7 +40,7 @@ function ButterflyScreen({ life, museumId, museumStory, initialEvent = null, ini
         } else if (!saved.length) {
           setBusy(true)
           const first = { id: 'origin', title: 'The path begins', age: life.year || 'The beginning', description: life.bio, originalDecision: 'The choice that shaped this alternate life' }
-          const timeline = await generateBranchTimeline({ life, museumStory, currentEvent: first, currentDecision: 'Continue along the established path', isAuthenticated })
+          const timeline = await generateBranchTimeline({ life, museumStory, language, currentEvent: first, currentDecision: 'Continue along the established path', isAuthenticated })
           if (!cancelled) setEvents(timeline)
         } else {
           setEvents(saved.find((item) => !item.parentId)?.event?.originalTimeline || [])
@@ -48,7 +49,7 @@ function ButterflyScreen({ life, museumId, museumStory, initialEvent = null, ini
       .catch((err) => { if (!cancelled) setError(err?.message || 'Unable to load this timeline.') })
       .finally(() => { if (!cancelled) setBusy(false) })
     return () => { cancelled = true }
-  }, [life, museumStory, museumId, isAuthenticated, initialEvent, initialBranchId])
+  }, [life, museumStory, language, museumId, isAuthenticated, initialEvent, initialBranchId])
 
   const visibleEvents = useMemo(() => activeBranch?.event?.timeline || events, [activeBranch, events])
   const loading = Boolean(museumId) && busy
@@ -62,6 +63,7 @@ function ButterflyScreen({ life, museumId, museumStory, initialEvent = null, ini
       const timeline = await generateBranchTimeline({
         life,
         museumStory,
+        language,
         currentEvent: event,
         currentDecision: choice,
         priorEvents: visibleEvents,
@@ -92,25 +94,32 @@ function ButterflyScreen({ life, museumId, museumStory, initialEvent = null, ini
     setError('')
     try {
       await deleteButterflyBranch(branch.id, { isAuthenticated })
-      setBranches((items) => items.filter((item) => item.id !== branch.id))
+      const nextBranches = branches.filter((item) => item.id !== branch.id)
+      setBranches(nextBranches)
       if (activeBranch?.id === branch.id) {
         setActiveBranch(null)
-        setEvents(branches.find((item) => !item.parentId)?.event?.originalTimeline || [])
+        const restoredTimeline =
+          nextBranches.find((item) => item.event?.originalTimeline?.length)?.event?.originalTimeline ||
+          branch.event?.originalTimeline ||
+          []
+        setEvents(restoredTimeline)
       }
     } catch (err) { setError(err?.message || 'Could not delete this branch.') }
   }
 
   return (
     <section className="butterfly-screen">
+      <img className="butterfly-backdrop" src="/backgrounds/04-gallery-hall.webp" alt="" aria-hidden="true" />
+      <div className="butterfly-screen__scrim" aria-hidden="true" />
       <header className="butterfly-topbar">
-        <button className="pill-back-btn" type="button" onClick={onBack}><Icon name="arrow-left" size={15} /><span>Back to exhibit</span></button>
+        <button className="circle-icon-btn" type="button" onClick={onBack} aria-label="Go back"><Icon name="arrow-left" size={15} /></button>
         <span className="butterfly-mark">MUSEUM OF ALMOST ME <i>·</i> LIFE IN BRANCHES</span>
       </header>
       <main className="butterfly-content">
-        <div className="butterfly-heading"><span className="butterfly-eyebrow">{initialEvent ? 'HYPOTHETICAL BRANCH' : 'AN ALTERNATE LIFE'} · {life.title}</span><h1>One choice can open<br />another world.</h1><p>{initialEvent ? `Starting from “${initialEvent.title}.” This possible outcome is kept separate from the established life timeline.` : 'Explore this imagined life as a branching story. Every path is a possibility, never a prediction.'}</p></div>
+        <div className="butterfly-heading"><span className="butterfly-eyebrow">{initialEvent ? 'HYPOTHETICAL BRANCH' : 'AN ALTERNATE LIFE'} · {life.title}</span><div className="butterfly-heading__title"><span className="butterfly-heading__icon"><Icon name="butterfly" size={26} /></span><div><h1>The Butterfly Effect</h1><p className="butterfly-heading__tagline">One choice can open another world.</p></div></div><p>{initialEvent ? `Starting from “${initialEvent.title}.” This possible outcome is kept separate from the established life timeline.` : 'Explore this imagined life as a branching story. Every path is a possibility, never a prediction.'}</p></div>
         {initialEvent && <aside className="butterfly-origin"><span>BRANCHING FROM THE LIFE TIMELINE</span><strong>{initialEvent.title}</strong><p>{initialEvent.description}</p><small>The saved life journey remains unchanged while you explore this possibility.</small></aside>}
         <div className="butterfly-controls">
-          <button type="button" className={!activeBranch ? 'is-active' : ''} onClick={() => { setActiveBranch(null); setEvents(branches.find((item) => !item.parentId)?.event?.originalTimeline || events) }}>Original timeline</button>
+          <button type="button" className={!activeBranch ? 'is-active' : ''} onClick={() => { setActiveBranch(null); setEvents(branches.find((item) => item.event?.originalTimeline?.length)?.event?.originalTimeline || events) }}>Original timeline</button>
           {branches.map((branch) => <button type="button" className={activeBranch?.id === branch.id ? 'is-active' : ''} key={branch.id} onClick={() => { setActiveBranch(branch); setEvents(branch.event?.timeline || []) }}>{branch.decision}</button>)}
         </div>
         {loading && visibleEvents.length > 0 && <p className="butterfly-progress" aria-live="polite"><span className="butterfly-spinner" />The curator is tracing what might follow...</p>}

@@ -13,6 +13,7 @@ const POLL_INTERVAL_MS = 5000
 function GenerationScreen({
   story,
   userGender = '',
+  language = 'en',
   isAuthenticated,
   jobId: initialJobId = '',
   idempotencyKey = '',
@@ -45,7 +46,11 @@ function GenerationScreen({
       consecutiveNetworkFailures = 0
       if (nextJob.status === 'COMPLETED') {
         try {
-          const museum = await materializeMuseumGenerationJob(nextJob, story, { gender: userGender, isAuthenticated })
+          const museum = await materializeMuseumGenerationJob(nextJob, story, {
+            gender: userGender,
+            language: nextJob.language || language,
+            isAuthenticated,
+          })
           if (!cancelled) onCompleteRef.current(museum)
         } catch (err) {
           if (!cancelled) setError(err?.message || 'Your museum is ready, but could not be saved yet.')
@@ -83,7 +88,12 @@ function GenerationScreen({
         let activeJobId = jobId
         if (!activeJobId) {
           const key = idempotencyKey || globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`
-          const started = await startMuseumGenerationJob(story, { gender: userGender, idempotencyKey: key, isAuthenticated })
+          const started = await startMuseumGenerationJob(story, {
+            gender: userGender,
+            language,
+            idempotencyKey: key,
+            isAuthenticated,
+          })
           if (cancelled) return
           activeJobId = started.jobId
           setJobId(activeJobId)
@@ -101,7 +111,7 @@ function GenerationScreen({
       cancelled = true
       if (timer) window.clearTimeout(timer)
     }
-  }, [story, userGender, isAuthenticated, jobId, idempotencyKey, attempt])
+  }, [story, userGender, language, isAuthenticated, jobId, idempotencyKey, attempt])
 
   const retry = async () => {
     if (!jobId || retrying) return
@@ -120,10 +130,20 @@ function GenerationScreen({
 
   const progress = Math.max(0, Math.min(100, Number(job?.progressPercentage) || 0))
   const failed = job?.status === 'FAILED' || Boolean(error)
+  const activeStageLabel = progress >= 94
+    ? 'Finishing your museum…'
+    : progress >= 60
+      ? 'Bringing your exhibits together…'
+      : progress >= 18
+        ? 'Crafting stories…'
+        : 'Creating paths…'
 
   return (
     <section className="generation-screen" aria-live="polite">
-      <header className="generation-header"><BrandMark /></header>
+      <header className="generation-header">
+        <button className="circle-icon-btn" type="button" onClick={onBack} aria-label="Go back"><Icon name="arrow-left" size={16} /></button>
+        <BrandMark />
+      </header>
       <div className="generation-copy">
         {failed ? (
           <div className="generation-error">
@@ -132,18 +152,19 @@ function GenerationScreen({
             <div className="generation-error__actions">
               {job?.status === 'FAILED' && <button className="button story-form__submit" type="button" disabled={retrying} onClick={retry}><Icon name="refresh" size={15} /><span>{retrying ? 'Retrying…' : 'Retry generation'}</span></button>}
               {job?.status === 'COMPLETED' && <button className="button story-form__submit" type="button" onClick={() => setAttempt((value) => value + 1)}><Icon name="refresh" size={15} /><span>Retry saving museum</span></button>}
-              <button className="pill-back-btn" type="button" onClick={onBack}><Icon name="arrow-left" size={14} /><span>Return to your story</span></button>
+              <button className="pill-back-btn" type="button" onClick={onBack}><span>Return to your story</span></button>
             </div>
           </div>
         ) : (
           <>
-            <h1>Creating your<br />Museum of Almost Me...</h1>
-            <p>{networkIssue ? <>Connection interrupted. Your generation continues;<br />we’ll reconnect automatically.</> : <>{job?.currentStage || 'Starting your generation job…'}<br />You can return to your story while the museum is prepared.</>}</p>
-            <div className="generation-job-progress" role="progressbar" aria-label="Museum generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progress}>
-              <span style={{ width: `${progress}%` }} />
+            <h1>Creating your Museum of Almost Me...</h1>
+            {networkIssue && <p className="generation-network-note" role="status">Connection interrupted. We’ll reconnect automatically.</p>}
+            <div className="generation-loader" role="progressbar" aria-label="Museum generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progress}>
+              <span className="generation-runner" aria-hidden="true" />
             </div>
-            <div className="generation-job-meta"><strong>{progress}%</strong><span>{job?.status || 'QUEUED'}{job?.retryCount ? ` · retry ${job.retryCount}` : ''}</span></div>
-            <button className="pill-back-btn generation-continue" type="button" onClick={onBack}><Icon name="arrow-left" size={14} /><span>Continue in the background</span></button>
+            <p className="generation-stage-label" key={activeStageLabel}>{activeStageLabel}</p>
+            <p className="generation-percentage">{progress}%</p>
+            <button className="generation-continue" type="button" onClick={onBack}>Continue in the background</button>
           </>
         )}
       </div>
