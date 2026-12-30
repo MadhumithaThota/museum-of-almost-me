@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import {
   createWhatIfScenario,
@@ -7,19 +7,33 @@ import {
   resetWhatIfScenario,
   sendWhatIfMessage,
   updateWhatIfScenario,
-  generateAndSaveLifeTimeline,
 } from '../services/museumApi.js'
 
-const suggestions = [
-  'What if you had chosen a different career?',
-  'Would your relationships have changed?',
-  'Do you regret the decision you made?',
-]
+const suggestionsByTheme = {
+  culinary: ['Open a second café or stay neighborhood-sized?', 'Grow the menu or perfect a few favorites?', 'Hire a team or keep the bakery hands-on?', 'Take on wholesale orders or keep mornings calm?'],
+  musician: ['Tour more or stay close to home?', 'Sign with a label or keep creative control?', 'Teach music or focus on performing?', 'Record an album or play more live shows?'],
+  director: ['Join a major studio or stay independent?', 'Take a bigger film or keep creative control?', 'Move to a film hub or build locally?', 'Make more films or develop one story deeply?'],
+  explorer: ['Travel farther or learn one place deeply?', 'Cross now or wait for fair weather?', 'Go alone or build a trusted crew?', 'Map the route or follow an unexpected trail?'],
+  researcher: ['Lead the lab or return to fieldwork?', 'Publish now or follow one deeper question?', 'Build a team or work independently?', 'Study one problem or broaden the research?'],
+  community: ['Reach more neighborhoods or deepen local roots?', 'Build a larger team or keep it personal?', 'Open a new center or strengthen this one?', 'Work with city leaders or organize locally?'],
+  creator: ['Scale the studio or keep it hands-on?', 'Take the commission or protect your own work?', 'Build a team or stay a solo maker?', 'Sell the idea now or develop it further?'],
+  default: ['Take the safer path or try the bold idea?', 'Choose more freedom or a steadier routine?', 'Move somewhere new or grow roots here?', 'Lead the change or support from within?'],
+}
 
-function WhatIfPanel({ life, museumId, museumStory, isAuthenticated, initialEvent, onCreateBranch, onTimelineUpdated }) {
+const titlePlaceholdersByTheme = {
+  culinary: 'The corner shop',
+  musician: 'Staying indie',
+  director: 'The first script',
+  explorer: 'Turning north',
+  researcher: 'The first discovery',
+  community: 'A neighborhood home',
+  creator: 'A quieter path',
+  default: 'A quieter path',
+}
+
+function WhatIfPanel({ life, museumId, museumStory, language = 'en', isAuthenticated, initialEvent, onCreateBranch }) {
   const [scenarios, setScenarios] = useState([])
   const [selectedId, setSelectedId] = useState('')
-  const [loadedScope, setLoadedScope] = useState('')
   const [creating, setCreating] = useState(Boolean(initialEvent))
   const [draftTitle, setDraftTitle] = useState(initialEvent ? `What if: ${initialEvent.title}` : '')
   const [draftDecision, setDraftDecision] = useState('')
@@ -27,9 +41,12 @@ function WhatIfPanel({ life, museumId, museumStory, isAuthenticated, initialEven
   const [sending, setSending] = useState(false)
   const [busyAction, setBusyAction] = useState('')
   const [error, setError] = useState('')
+  const selectedIdRef = useRef(selectedId)
+  useEffect(() => {
+    selectedIdRef.current = selectedId
+  }, [selectedId])
   const selectedScenario = scenarios.find((item) => item.id === selectedId) || null
   const scenarioScope = `${museumId || ''}:${life.dbId || ''}`
-  const isLoadingScenarios = Boolean(museumId && life.dbId && loadedScope !== scenarioScope)
 
   useEffect(() => {
     let cancelled = false
@@ -38,15 +55,21 @@ function WhatIfPanel({ life, museumId, museumStory, isAuthenticated, initialEven
       .then((items) => {
         if (cancelled) return
         setScenarios(items)
-        if (!initialEvent) setSelectedId((current) => items.some((item) => item.id === current) ? current : items[0]?.id || '')
+        if (!initialEvent) {
+          const resolved = items.find((item) => item.id === selectedIdRef.current) || items[0] || null
+          setSelectedId(resolved?.id || '')
+          if (resolved) setDraftTitle(resolved.title)
+        }
       })
       .catch((err) => { if (!cancelled) setError(err?.message || 'Could not load what-if conversations.') })
-      .finally(() => { if (!cancelled) setLoadedScope(scenarioScope) })
     return () => { cancelled = true }
   }, [life.dbId, museumId, isAuthenticated, initialEvent, scenarioScope])
 
   const currentMessages = Array.isArray(selectedScenario?.messages) ? selectedScenario.messages : []
   const newestFirst = useMemo(() => [...scenarios].sort((left, right) => (right.updatedAt || right.createdAt || '').localeCompare(left.updatedAt || left.createdAt || '')), [scenarios])
+  const sceneTheme = String(life.sceneTheme || 'default').trim().toLowerCase()
+  const suggestions = suggestionsByTheme[sceneTheme] || suggestionsByTheme.default
+  const titlePlaceholder = titlePlaceholdersByTheme[sceneTheme] || titlePlaceholdersByTheme.default
 
   const startNew = () => {
     setSelectedId('')
@@ -56,23 +79,13 @@ function WhatIfPanel({ life, museumId, museumStory, isAuthenticated, initialEven
     setError('')
   }
 
-  const submitMessage = async (event) => {
-    event.preventDefault()
-    const text = message.trim()
+  const submitMessage = async (event, rawMessage = message) => {
+    event?.preventDefault?.()
+    const text = rawMessage.trim()
     if (!text || sending) return
     setSending(true)
     setError('')
     try {
-      let contextLife = life
-      if ((!Array.isArray(life.timeline?.events) || life.timeline.events.length < 10) && life.dbId) {
-        try {
-          const timeline = await generateAndSaveLifeTimeline({ life, museumStory, isAuthenticated })
-          contextLife = { ...life, timeline }
-          onTimelineUpdated(life.id, timeline)
-        } catch (timelineError) {
-          console.warn('What-if chat is continuing without timeline context.', timelineError?.message)
-        }
-      }
       let scenario = selectedScenario
       if (!scenario) {
         const alternativeDecision = draftDecision.trim() || text
@@ -87,8 +100,9 @@ function WhatIfPanel({ life, museumId, museumStory, isAuthenticated, initialEven
         })
       }
       const response = await sendWhatIfMessage({
-        life: contextLife,
+        life,
         museumStory,
+        language,
         scenario,
         history: scenario.messages || [],
         message: text,
@@ -109,6 +123,7 @@ function WhatIfPanel({ life, museumId, museumStory, isAuthenticated, initialEven
       }, { isAuthenticated })
       setScenarios((items) => [saved, ...items.filter((item) => item.id !== saved.id)])
       setSelectedId(saved.id)
+      setDraftTitle(saved.title)
       setCreating(false)
       setMessage('')
     } catch (err) {
@@ -119,11 +134,18 @@ function WhatIfPanel({ life, museumId, museumStory, isAuthenticated, initialEven
   }
 
   const saveTitle = async () => {
-    if (!selectedScenario || !draftTitle.trim() || draftTitle.trim() === selectedScenario.title) return
+    if (!selectedScenario) return
+    const nextTitle = draftTitle.trim()
+    if (!nextTitle) {
+      setDraftTitle(selectedScenario.title)
+      return
+    }
+    if (nextTitle === selectedScenario.title) return
     setBusyAction('title')
     try {
-      const updated = await updateWhatIfScenario(selectedScenario, { title: draftTitle.trim() }, { isAuthenticated })
+      const updated = await updateWhatIfScenario(selectedScenario, { title: nextTitle }, { isAuthenticated })
       setScenarios((items) => items.map((item) => item.id === updated.id ? updated : item))
+      setDraftTitle(updated.title)
     } catch (err) { setError(err?.message || 'Could not rename this scenario.') }
     finally { setBusyAction('') }
   }
@@ -180,27 +202,30 @@ function WhatIfPanel({ life, museumId, museumStory, isAuthenticated, initialEven
   return (
     <section className="what-if-panel" aria-label="What-If Conversation Mode">
       <header className="what-if-header">
-        <div><span className="what-if-eyebrow">HYPOTHETICAL · {life.title}</span><h2>What if?</h2><p>Explore another choice with the version of you who lived this path.</p></div>
-        <button type="button" className="what-if-new" onClick={startNew}><Icon name="plus" size={14} /> New scenario</button>
+        <div><span className="what-if-eyebrow">ANOTHER TURN &#183; {life.title}</span><h2>What if?</h2><p>Change one turning point and see where it leads.</p></div>
+        {selectedScenario && !creating && <button type="button" className="what-if-new" onClick={startNew}><Icon name="plus" size={14} /> New scenario</button>}
       </header>
-      <div className="what-if-layout">
-        <aside className="what-if-history" aria-label="Previous what-if scenarios">
-          <span className="what-if-section-label">YOUR SCENARIOS</span>
-          {isLoadingScenarios ? <p className="what-if-empty">Loading scenarios…</p> : newestFirst.length ? newestFirst.map((item) => <button type="button" key={item.id} className={`what-if-history-item${item.id === selectedId ? ' is-active' : ''}`} onClick={() => { setSelectedId(item.id); setCreating(false); setDraftTitle(item.title); setError('') }}><strong>{item.title}</strong><small>{item.alternativeDecision}</small></button>) : <p className="what-if-empty">Your hypothetical conversations will be kept here.</p>}
-        </aside>
+      <div className={`what-if-layout${newestFirst.length ? "" : " what-if-layout--without-history"}`}>
+        {newestFirst.length > 0 && <aside className="what-if-history" aria-label="Saved branches">
+          <span className="what-if-section-label">SAVED BRANCHES</span>
+          {newestFirst.map((item) => <button type="button" key={item.id} className={`what-if-history-item${item.id === selectedId ? " is-active" : ""}`} onClick={() => { setSelectedId(item.id); setCreating(false); setDraftTitle(item.title); setError("") }}><strong>{item.title}</strong><small>{item.alternativeDecision}</small></button>)}
+        </aside>}
         <div className="what-if-conversation">
           {creating || !selectedScenario ? (
             <div className="what-if-new-form">
-              <span className="what-if-section-label">START A POSSIBILITY</span>
+
               {initialEvent && <div className="what-if-origin"><small>ORIGINAL TIMELINE DECISION</small><strong>{initialEvent.title}</strong><p>{initialEvent.description}</p></div>}
-              <label>Scenario title<input maxLength={120} value={draftTitle} onChange={(event) => setDraftTitle(event.target.value)} placeholder="A different road" /></label>
-              <label>Alternative decision<input maxLength={1200} value={draftDecision} onChange={(event) => setDraftDecision(event.target.value)} placeholder="What choice are you imagining?" /></label>
-              <p className="what-if-hint">You can also start with a free-form question below. Speculative events stay separate from the original timeline.</p>
+              <label>Name this turn<input maxLength={120} value={draftTitle} onChange={(event) => setDraftTitle(event.target.value)} placeholder={titlePlaceholder} /></label>
+              <label>What would change?<input maxLength={1200} value={draftDecision} onChange={(event) => setDraftDecision(event.target.value)} placeholder="Describe the choice you're imagining&hellip;" /></label>
+              <p className="what-if-hint">Just exploring&mdash;this won't alter the main timeline.</p>
+              <button className="what-if-explore" type="button" disabled={sending || !draftDecision.trim()} onClick={(event) => submitMessage(event, draftDecision)}>
+                <span>{sending ? 'Exploring this turn...' : 'Explore this turn'}</span><Icon name="arrow-right" size={15} />
+              </button>
             </div>
           ) : (
             <>
               <div className="what-if-scenario-heading">
-                <div><span className="what-if-section-label">CURRENT SCENARIO</span><input aria-label="Scenario title" value={draftTitle || selectedScenario.title} onChange={(event) => setDraftTitle(event.target.value)} onBlur={saveTitle} maxLength={120} /></div>
+                <div><span className="what-if-section-label">CURRENT SCENARIO</span><input aria-label="Scenario title" value={draftTitle} onChange={(event) => setDraftTitle(event.target.value)} onBlur={saveTitle} maxLength={120} /></div>
                 <div className="what-if-scenario-actions"><button type="button" title="Reset this scenario" disabled={Boolean(busyAction)} onClick={resetScenario}><Icon name="refresh" size={14} /></button><button type="button" title="Delete this scenario" disabled={Boolean(busyAction)} onClick={removeScenario}><Icon name="trash" size={14} /></button></div>
               </div>
               {selectedScenario.originalDecision && <div className="what-if-origin"><small>ESTABLISHED DECISION</small><p>{selectedScenario.originalDecision}</p></div>}
@@ -215,7 +240,7 @@ function WhatIfPanel({ life, museumId, museumStory, isAuthenticated, initialEven
               {!!currentMessages.length && <button className="what-if-branch" type="button" disabled={Boolean(busyAction) || sending} onClick={createBranch}><Icon name="butterfly" size={15} /><span>{busyAction === 'branch' ? 'Creating branch…' : 'Turn this discussion into a Butterfly Effect branch'}</span><Icon name="arrow-right" size={14} /></button>}
             </>
           )}
-          {!selectedScenario && suggestions.map((suggestion) => <button className="what-if-suggestion" type="button" key={suggestion} onClick={() => setMessage(suggestion)}>{suggestion}<Icon name="arrow-right" size={13} /></button>)}
+          {!selectedScenario && <div className="what-if-suggestions" aria-label="Ways to explore this choice">{suggestions.map((suggestion) => <button className="what-if-suggestion" type="button" key={suggestion} onClick={() => setMessage(suggestion)}>{suggestion}<Icon name="arrow-right" size={13} /></button>)}</div>}
           {error && <p className="what-if-error" role="alert">{error}</p>}
           <form className="what-if-compose" onSubmit={submitMessage}>
             <textarea aria-label="Ask a what-if question" value={message} maxLength={1400} onChange={(event) => setMessage(event.target.value)} placeholder="Ask about another choice, its tradeoffs, and where it might lead…" disabled={sending} />

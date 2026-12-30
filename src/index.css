@@ -1,52 +1,101 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Dancing+Script:wght@500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap');
-
 :root {
-  font-family: 'DM Sans', 'Segoe UI', sans-serif;
-  color: #f3efff;
-  background: #090910;
+  --bg-obsidian-warm: #140f0a;
+  --surface-glass: rgba(24, 17, 11, 0.56);
+  --surface-glass-strong: rgba(20, 14, 9, 0.72);
+  --surface-glass-elevated: rgba(34, 24, 15, 0.68);
+  --surface-parchment: linear-gradient(160deg, rgba(248, 238, 212, 0.94), rgba(232, 214, 178, 0.92));
+
+  --text-white: #fffdf5;
+  --text-ivory: #efe4cc;
+  --text-cream: #cebb97;
+
+  --gold-bright: #f8dc8e;
+  --gold: #f4cc6a;
+  --gold-light: var(--gold-bright);
+  --gold-soft: #e7cb8a;
+  --brass: #d69b3a;
+
+  --border-brass: rgba(244, 204, 106, 0.24);
+  --border-brass-strong: rgba(248, 220, 142, 0.5);
+  --border-ivory: rgba(255, 248, 228, 0.14);
+  --ink-on-gold: #1c130a;
+
+  --shadow-text-hero: 0 2px 18px rgba(14, 9, 4, 0.78), 0 1px 4px rgba(14, 9, 4, 0.9);
+  --shadow-glow-gold: 0 0 26px rgba(244, 204, 106, 0.18);
+
+  --ink: var(--text-white);
+  --muted: var(--text-ivory);
+  --muted-dim: var(--text-cream);
+  --night: var(--bg-obsidian-warm);
+  --panel: var(--surface-glass-strong);
+  --line: var(--border-brass);
+
+  --serif: 'Playfair Display', Georgia, 'Noto Serif Telugu', 'Noto Serif Devanagari', serif;
+  --sans: 'DM Sans', 'Segoe UI', 'Noto Sans Telugu', 'Noto Sans Devanagari', sans-serif;
+  --cursive: 'Dancing Script', 'Noto Sans Telugu', 'Noto Sans Devanagari', 'Segoe Script', 'Apple Chancery', 'Brush Script MT', cursive;
+
+  font-family: var(--sans);
+  color: var(--text-white);
+  background: var(--bg-obsidian-warm);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-
-  --ink: #f3efff;
-  --muted: #aaa4ba;
-  --muted-dim: #787285;
-  --night: #090910;
-  --panel: rgba(22, 20, 34, 0.76);
-  --line: rgba(231, 220, 255, 0.14);
-  --gold: #d6b77c;
-  --gold-light: #f4dfae;
-  --violet: #9c79d8;
-  --serif: 'Playfair Display', Georgia, serif;
-  --cursive: 'Dancing Script', 'Segoe Script', 'Apple Chancery', 'Brush Script MT', cursive;
-
   font-optical-sizing: auto;
   font-weight: 400;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(244, 204, 106, 0.32) rgba(20, 14, 9, 0.35);
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: rgba(20, 14, 9, 0.35);
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(244, 204, 106, 0.32);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(248, 220, 142, 0.52);
 }
 
 html {
   min-width: 320px;
   min-height: 100%;
-  background: var(--night);
+  background: var(--bg-obsidian-warm);
   scroll-behavior: smooth;
+  scrollbar-gutter: stable;
 }
 
 body {
   min-width: 320px;
   min-height: 100vh;
+  min-height: 100dvh;
   margin: 0;
+  color: var(--text-white);
+  background: var(--bg-obsidian-warm);
+  line-height: 1.58;
+  letter-spacing: 0.01em;
 }
 
 body,
 button,
 textarea,
-input {
-  font-family: 'DM Sans', 'Segoe UI', sans-serif;
+input,
+select {
+  font-family: var(--sans);
 }
 
 button,
@@ -61,24 +110,29 @@ button {
 button:focus-visible,
 a:focus-visible,
 textarea:focus-visible,
-input:focus-visible {
-  outline: 2px solid var(--gold-light);
-  outline-offset: 4px;
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }
 
 ::selection {
-  color: #100d18;
-  background: #d6b77c;
+  color: var(--ink-on-gold);
+  background: var(--gold);
 }
 
 #root {
   min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
 }
 
 .museum-app {
   min-height: 100vh;
-  overflow: hidden;
-  background: var(--night);
+  min-height: 100dvh;
+  width: 100%;
+  overflow-x: clip;
+  background: var(--bg-obsidian-warm);
 }
 
 @media (prefers-reduced-motion: reduce) {

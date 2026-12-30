@@ -4,6 +4,6 @@ export const generationPipeline = defineFunction({
   name: 'generation-pipeline',
   entry: './handler.ts',
   runtime: 22,
-  timeoutSeconds: 300,
+  timeoutSeconds: 360,
   memoryMB: 1024,
 });

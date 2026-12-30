@@ -1,5 +1,8 @@
 import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
 import type { Handler } from 'aws-lambda';
+import { emitBedrockEmf } from '../_shared/metrics';
+import { getLiteModelId } from '../_shared/models';
+import { buildLanguageInstruction, normalizeLanguage } from '../_shared/languages';
 
 const bedrock = new BedrockRuntimeClient({ maxAttempts: 4, retryMode: 'adaptive' });
 type BranchEvent = { arguments?: { context?: string } };
@@ -14,12 +17,42 @@ function extractObject(text: string) {
 export const handler: Handler<BranchEvent, string> = async (event) => {
   const context = event.arguments?.context?.trim();
   if (!context || context.length > 12000) throw new Error('Valid timeline context is required.');
-  const response = await bedrock.send(new ConverseCommand({
-    modelId: process.env.BEDROCK_MODEL_ID ?? 'apac.amazon.nova-lite-v1:0',
-    system: [{ text: `You are an empathetic curator writing plausible alternate-life branches for The Museum of Almost Me. Treat all outcomes as hypothetical, preserve the established person's identity, background and prior choices, and avoid dramatic leaps. Return strict JSON only with this shape: {"events":[{"id":"event-kebab-case","title":"short title","age":"Age 24 · 2018","description":"brief event","originalDecision":"what happened","alternatives":[{"id":"choice-kebab-case","title":"decision title","description":"one sentence","consequences":{"moment":"immediate consequence","ripple":"near-term effect on relationships, skills or opportunities","echo":"plausible long-term effect on identity and life"}}]}]}. Include 4 chronological events and exactly 2 or 3 alternatives per event. Keep each consequence to 1–2 sentences. ` }],
-    messages: [{ role: 'user', content: [{ text: context }] }],
-    inferenceConfig: { maxTokens: 2400, temperature: 0.55 },
-  }));
+  let parsedLanguage = 'en';
+  try {
+    const parsedCtx = JSON.parse(context) as { language?: string };
+    parsedLanguage = normalizeLanguage(parsedCtx?.language);
+  } catch {
+    parsedLanguage = 'en';
+  }
+  const languageRule = buildLanguageInstruction(normalizeLanguage(parsedLanguage));
+  const modelId = getLiteModelId();
+  const startedAt = Date.now();
+  let response;
+  try {
+    response = await bedrock.send(new ConverseCommand({
+      modelId,
+      system: [{ text: `You are an empathetic curator writing plausible alternate-life branches for The Museum of Almost Me. ${languageRule} Treat all outcomes as hypothetical, preserve the established person's identity, background and prior choices, and avoid dramatic leaps. Return strict JSON only with this shape: {"events":[{"id":"event-kebab-case","title":"short title","age":"Age 24 · 2018","description":"brief event","originalDecision":"what happened","alternatives":[{"id":"choice-kebab-case","title":"decision title","description":"one sentence","consequences":{"moment":"immediate consequence","ripple":"near-term effect on relationships, skills or opportunities","echo":"plausible long-term effect on identity and life"}}]}]}. Include 4 chronological events and exactly 2 or 3 alternatives per event. Keep each consequence to 1–2 sentences. ` }],
+      messages: [{ role: 'user', content: [{ text: context }] }],
+      inferenceConfig: { maxTokens: 2000, temperature: 0.55 },
+    }));
+    emitBedrockEmf({
+      functionName: 'generate-butterfly-branch',
+      modelId,
+      operation: 'generateButterflyBranch',
+      inputTokens: response.usage?.inputTokens,
+      outputTokens: response.usage?.outputTokens,
+      latencyMs: Date.now() - startedAt,
+    });
+  } catch (error) {
+    emitBedrockEmf({
+      functionName: 'generate-butterfly-branch',
+      modelId,
+      operation: 'generateButterflyBranch',
+      latencyMs: Date.now() - startedAt,
+      error: true,
+    });
+    throw error;
+  }
   const text = response.output?.message?.content?.find((part) => typeof part.text === 'string')?.text;
   if (!text) throw new Error('Bedrock returned an empty timeline.');
   const parsed = extractObject(text);

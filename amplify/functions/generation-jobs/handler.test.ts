@@ -1,30 +1,55 @@
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getStableJobId, publicJob, validateStartRequest } from './handler';
+import test from 'node:test';
+import { computeExpiresAt, createGenerationJobsHandler, type GenerationJobsDeps } from './handler';
 
-test('generation requests validate story size and require an idempotency key', () => {
-  assert.deepEqual(validateStartRequest('  A dream worth exploring  ', 'request-key-123'), {
-    story: 'A dream worth exploring', idempotencyKey: 'request-key-123',
-  });
-  assert.throws(() => validateStartRequest('', 'request-key-123'), /between 1 and 600 characters/);
-  assert.throws(() => validateStartRequest('A story', 'short'), /request key is required/);
-  assert.throws(() => validateStartRequest('x'.repeat(601), 'request-key-123'), /between 1 and 600 characters/);
+test('computeExpiresAt adds 30 days in epoch seconds', () => {
+  const nowMs = 1_700_000_000_000;
+  assert.equal(computeExpiresAt(nowMs), 1_700_000_000 + 30 * 24 * 60 * 60);
 });
 
-test('job IDs are idempotent within one user and isolated across users', () => {
-  assert.equal(getStableJobId('user-a', 'request-key-123'), getStableJobId('user-a', 'request-key-123'));
-  assert.notEqual(getStableJobId('user-a', 'request-key-123'), getStableJobId('user-b', 'request-key-123'));
-});
-
-test('public status omits content until completion and only returns content when requested', () => {
-  const job = {
-    jobId: 'job-a', userId: 'user-a', status: 'IN_PROGRESS' as const,
-    currentStage: 'Writing lives', progressPercentage: 30,
-    createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:01:00Z',
-    retryCount: 0, story: 'private story', resultPayload: '{"secret":true}',
+test('generation-jobs start stores normalized language and expiresAt TTL', async () => {
+  let savedItem: Record<string, unknown> | undefined;
+  const deps: GenerationJobsDeps = {
+    tableName: 'GenerationJobsTable',
+    stateMachineArn: 'arn:aws:states:ap-southeast-2:123456789012:stateMachine:test',
+    db: {
+      async send(cmd: unknown) {
+        const name = (cmd as { constructor?: { name?: string }; input?: Record<string, unknown> }).constructor?.name;
+        const input = (cmd as { input?: Record<string, unknown> }).input;
+        if (name === 'GetCommand') return {};
+        if (name === 'PutCommand') {
+          savedItem = input?.Item as Record<string, unknown>;
+        }
+        return {};
+      },
+    },
+    sfn: {
+      async send() {
+        return { executionArn: 'arn:aws:states:ap-southeast-2:123456789012:execution:test:1' };
+      },
+    },
   };
-  assert.equal('resultPayload' in publicJob(job, true), false);
-  assert.deepEqual(publicJob({ ...job, status: 'COMPLETED' }, true).resultPayload, '{"secret":true}');
-  assert.equal('userId' in publicJob(job, true), false);
-  assert.equal('story' in publicJob(job, true), false);
+
+  const handler = createGenerationJobsHandler(() => deps);
+  const raw = (await handler(
+    {
+      identity: { sub: 'user-123' },
+      arguments: {
+        operation: 'start',
+        story: 'I always wanted to compose film music.',
+        gender: 'Female',
+        language: 'te',
+        idempotencyKey: 'key_1234567890abcdef',
+      },
+    },
+    {} as never,
+    () => {}
+  )) ?? '';
+
+  const parsed = JSON.parse(raw) as { language?: string; status: string };
+  assert.equal(parsed.status, 'QUEUED');
+  assert.equal(parsed.language, 'te');
+  assert.equal(savedItem?.language, 'te');
+  assert.equal(typeof savedItem?.expiresAt, 'number');
+  assert.ok((savedItem?.expiresAt as number) > Math.floor(Date.now() / 1000) + 29 * 24 * 3600);
 });

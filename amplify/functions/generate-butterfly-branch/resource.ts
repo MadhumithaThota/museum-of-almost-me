@@ -5,5 +5,8 @@ export const generateButterflyBranch = defineFunction({
   entry: './handler.ts',
   runtime: 22,
   timeoutSeconds: 60,
-  environment: { BEDROCK_MODEL_ID: 'apac.amazon.nova-lite-v1:0' },
+  environment: {
+    BEDROCK_PRO_MODEL_ID: 'apac.amazon.nova-pro-v1:0',
+    BEDROCK_LITE_MODEL_ID: 'apac.amazon.nova-lite-v1:0',
+  },
 });

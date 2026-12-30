@@ -8,9 +8,9 @@ This document tracks the phased build roadmap, completed milestones, and post-de
 
 ### Completed Foundation
 - [x] Initialized React + Vite project and Amplify Gen 2 scaffold (`amplify/backend.ts`, `amplify/package.json`, `amplify/tsconfig.json`).
-- [x] Built all 6 frontend screens (`LandingScreen`, `StoryScreen`, `GenerationScreen`, `GalleryScreen`, `DetailScreen`, `PossibilitiesScreen`) with state-based navigation in `src/App.jsx`.
+- [x] Built all core frontend screens (`LandingScreen`, `StoryScreen`, `GenerationScreen`, `GalleryScreen`, `DetailScreen`, `LifeTimelineScreen`, `ButterflyScreen`, `PossibilitiesScreen`) with state-based navigation in `src/App.jsx`.
 - [x] Built interactive Three.js landing scene (`MuseumScene`, `FloatingParticles`, `Lighting`).
-- [x] Created screen and `sceneTheme` background assets (`01-landing.webp`–`06-possibilities.webp` and 8 `05-*.webp` persona backdrops).
+- [x] Created screen and `sceneTheme` background assets (`01-landing.webp`–`07-life-timeline.webp` and 8 `05-*.webp` persona backdrops).
 
 ### Phase 1 — Local Background Assets & Cleanup
 - [x] Remove empty 0-byte `aws` file in repo root and unused Vite starter boilerplate.
@@ -23,22 +23,22 @@ This document tracks the phased build roadmap, completed milestones, and post-de
 - [x] Configure S3 storage bucket (`museumMedia`) in `amplify/storage/resource.ts`.
 - [x] Create `generate-museum` Lambda (`amplify/functions/generate-museum/`) using Bedrock `ConverseCommand` with AI-assigned `sceneTheme`.
 - [x] Create `chat-alternate-self` Lambda (`amplify/functions/chat-alternate-self/`) for in-character conversations grounded in the chosen alternate life.
-- [x] Define DynamoDB models (`Museum`, `AlternateLife`, `ChatMessage`, `SavedAction` with owner-locked auth) and custom queries (`generateMuseum`, `chatAlternateSelf`) in `amplify/data/resource.ts`.
-- [x] Wire all resources and `bedrock:InvokeModel` IAM permissions in `amplify/backend.ts`.
-- [x] Generate `amplify_outputs.json` via `npx ampx sandbox`.
+- [x] Define DynamoDB models (`Museum`, `AlternateLife`, `ChatMessage`, `SavedAction`, `ButterflyBranch`, `WhatIfScenario` with owner-locked auth) and custom operations (`generateMuseum`, `generateLifeTimeline`, `chatAlternateSelf`, `alternateSelfMemoryCollection`, `chatWhatIf`, `generateButterflyBranch`, `museumGenerationJob`, `manageSharedMuseum`, `getSharedMuseum`) in `amplify/data/resource.ts`.
+- [x] Wire all resources, Step Functions Standard workflow (`MuseumGenerationStateMachine`), `GenerationJobsTable`, `PersonaMemoryTable`, `SharedMuseumsTable`, CloudWatch Observability Dashboard + Alarms, and `bedrock:InvokeModel` IAM permissions in `amplify/backend.ts`.
+- [x] Generate `amplify_outputs.json` via `npx.cmd ampx sandbox`.
 
-### Phase 3 — Frontend AI Integration & Persistence
+### Phase 3 — Frontend AI Integration, Persistence & Polish
 - [x] Configure `Amplify.configure(outputs)` in `src/main.jsx`.
 - [x] Integrate Cognito sign-up, email verification, sign-in, sign-out, custom username/preferred-name attributes, and saved museum loading (`aws-amplify/auth`).
-- [x] Create `src/services/museumApi.js` wrapping Amplify Data queries/mutations and S3 Storage (`museumMedia`) with `src/data/alternateLives.js` fallback.
-- [x] Pass user `story` and generated `museumData` through `App.jsx` state across all screens.
-- [x] Replace the mock timer in `GenerationScreen.jsx` with live `generateMuseum` calls (with loading, error, retry, and sample fallback states).
-- [x] Connect `GalleryScreen.jsx` (dynamic 3 paths, My Letters, Butterfly Effect) and `PossibilitiesScreen.jsx` (dynamic action steps + `SavedAction` CRUD).
-- [x] Replace hardcoded chat reply in `DetailScreen.jsx` with live `chatAlternateSelf` conversation history (`ChatMessage`), dynamic `sceneTheme` backdrops, unified Letter/Chat/Goals panel sizing, personalized cursive letters, and `museumMedia` photo uploads (`uploadData` / `getUrl`).
+- [x] Create `src/services/museumApi.js` wrapping Amplify Data queries/mutations, S3 Storage (`museumMedia` with client-side WebP compression `<= 1280px`), and `src/data/alternateLives.js` fallback & formatting helpers (`formatLetterPreview`, `formatPossibilityActions`).
+- [x] Pass user `story`, `language` (`en`, `te`, `hi`, `es`, `fr`), and generated `museumData` through `App.jsx` state across all screens.
+- [x] Wire `GenerationScreen.jsx` to Step Functions async `museumGenerationJob` polling (`5s`) with pause/resume recovery and `StoryScreen.jsx` history drawer (`ExhibitionHistoryDrawer`) + personalized recommendations (`recommendations.js`).
+- [x] Connect `GalleryScreen.jsx` (architectural plaques, `Curator review` popover, word-safe `My Letters` smoked-espresso cards, `Butterfly Effect` cascade, `?share=` public read-only links) and `PossibilitiesScreen.jsx` (`BACK IN THE PRESENT`, timeframe pills, `+ Save step` / `✓ Saved`, `SavedAction` CRUD).
+- [x] Connect `DetailScreen.jsx` (live `chatAlternateSelf` + `PersonaMemoryTable` semantic search, `WhatIfPanel`, `Goals`, `museumMedia` S3 uploads, and `Life Timeline →` launch) and `LifeTimelineScreen.jsx` (Option B lazy `generateLifeTimeline` mutation, single-persona focus, single-line summary, unclipped sticky inspector).
 
 ### Phase 4 — Deployment & Smoke Verification
 - [x] Add root `amplify.yml` and harden `.gitignore` for Amplify Gen 2 CI/CD.
-- [x] Run `npm run lint` and `npm run build` with zero warnings and zero errors.
+- [x] Run `npx.cmd tsc -p amplify/tsconfig.json --noEmit`, `npm.cmd test`, `npm.cmd run test:evaluation`, `npm.cmd run lint`, `npm.cmd run build`, and `npm.cmd audit --omit=dev` with zero errors/warnings/vulnerabilities.
 - [ ] Push to GitHub, connect to AWS Amplify Hosting, and verify live deployment + Bedrock access in `ap-southeast-2`.
 
 #### Manual Smoke-Test Steps (Post-Deploy)

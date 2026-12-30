@@ -22,19 +22,19 @@ The goal is not to dwell on regret, but to help people recognize different facet
 The experience guides visitors through a six-stage personal journey:
 
 1. **Stage 1: Enter & Share Your Story (`LandingScreen` & `StoryScreen`)**
-   Visitors arrive at an atmospheric twilight glass museum featuring an interactive Three.js particle canvas (`MuseumScene`, `FloatingParticles`), then describe an unfulfilled dream, crossroads, or path they wish they had explored (up to 200 characters)—for example, *"I always wanted to become a filmmaker, but I chose computer science instead"*—or pick from quick-start presets and reopen saved runs under **Your Past Exhibitions**.
-2. **Stage 2: Generate Alternate Lives (`GenerationScreen` & `generate-museum`)**
-   Amazon Bedrock (`apac.amazon.nova-pro-v1:0`) analyzes the story and synthesizes three distinct, high-contrast hypothetical life paths (such as *The Filmmaker*, *The Explorer*, and *The Entrepreneur*), each complete with a biography, location, timeline goals, imagined memories, a first-person letter, and a semantically matched `sceneTheme`. Using the signed-in user's profile gender (`Female` or `Male`, captured during Cognito registration, or neutral if unset), the generated pronouns, letter voice, and lived perspective adapt naturally while careers stay driven by the dream prompt.
-3. **Stage 3: Enter Your Personal Museum (`GalleryScreen` & `DetailScreen`)**
-   The application constructs a personal museum with dedicated exhibit rooms rendered over eight people-free widescreen twilight environments (`creator`, `explorer`, `researcher`, `director`, `musician`, `community`, `culinary`, and the multi-path vaulted hall `gallery` for custom paths outside those seven domains, such as racers, athletes, pilots, or astronauts). Each room presents four memory exhibits, milestone goals, and personal artifact uploads.
-   The Lambda then uses Amazon Bedrock to evaluate the three lives together for personality consistency, comparative uniqueness, timeline coherence, and relevance to the submitted story. It can make one targeted repair pass for lives below the configured 70-point threshold, re-evaluates the edits, and stores the result with the museum for later sessions.
-   Each alternate-life card also opens an on-demand interactive chronology with 10–15 Bedrock-generated events. Events are reviewed for chronology, stored on their `AlternateLife` record, and reused on later visits. Selecting an event can seed a separate hypothetical Butterfly Effect branch.
+   Visitors arrive at an atmospheric twilight glass museum featuring an interactive Three.js particle canvas (`MuseumScene`, `FloatingParticles`), then describe an unfulfilled dream, crossroads, or path they wish they had explored (up to 200 characters)—for example, *"I always wanted to become a filmmaker, but I chose computer science instead"*—pick from personalized recommendations (`recommendations.js`) or quick-start presets, choose a language (`en`, `te`, `hi`, `es`, `fr`), and reopen saved runs from the top-left **Exhibition History** clock drawer (`ExhibitionHistoryDrawer`).
+2. **Stage 2: Generate Alternate Lives (`GenerationScreen` & `generate-museum` via Step Functions)**
+   An AWS Step Functions Standard workflow (`ValidateGenerationRequest` → `GenerateMuseumContent` → `CompleteMuseumGeneration`) invokes `generate-museum` (`apac.amazon.nova-pro-v1:0`) to synthesize three distinct, high-contrast hypothetical life paths, each complete with a biography, location, timeline goals, imagined memories, a first-person letter, and a semantically matched `sceneTheme`. Using the signed-in user's profile gender (`Female` or `Male`, captured during Cognito registration, or neutral if unset), the generated pronouns, letter voice, and lived perspective adapt naturally while careers stay driven by the dream prompt.
+3. **Stage 3: Enter Your Personal Museum (`GalleryScreen`, `DetailScreen` & `LifeTimelineScreen`)**
+   The application constructs a personal museum with dedicated exhibit rooms rendered over eight people-free widescreen twilight environments (`creator`, `explorer`, `researcher`, `director`, `musician`, `community`, `culinary`, and the multi-path vaulted hall `gallery`). Each room presents four memory exhibits, milestone goals, and compressed (`<= 1280px` WebP) personal artifact uploads.
+   The Lambda also evaluates the three lives together (`evaluation.ts`) for personality consistency, comparative uniqueness, timeline coherence, and relevance to the submitted story, performing at most one targeted repair pass under the 70-point threshold.
+   From inside any alternate-life room, visitors can open that single persona's **Life Timeline** (`LifeTimelineScreen` over `/backgrounds/07-life-timeline.webp`), which lazily generates 10–15 chronological events on-demand via `generateLifeTimeline` (`apac.amazon.nova-lite-v1:0`) and caches them on `AlternateLife.timeline` for future visits. Selecting an event can seed a separate hypothetical **What-If** conversation or Butterfly Effect branch.
 4. **Stage 4: Meet Your Alternate Self (`DetailScreen` & `chat-alternate-self`)**
-   Visitors hold live, multi-turn conversations with each alternate identity through an AI-powered chat interface grounded in that persona's experiences and the visitor's perspective, with conversation history persisted in DynamoDB. **What-If Mode** adds separate, saved hypothetical scenarios with assumptions and consequences, timeline decision context, and an explicit action to turn a discussion into a Butterfly Effect branch.
-5. **Stage 5: Discover the Butterfly Effect (`GalleryScreen`)**
-   Visitors explore a three-stage ripple cascade (`THE MOMENT` → `THE RIPPLE` → `THE ECHO`) illustrating how a single choice reshapes career opportunities, relationships, and creative direction over time.
+   Visitors hold live, multi-turn conversations with each alternate identity grounded in that persona's experiences, semantic long-term memories (`PersonaMemoryTable` + Titan Text Embeddings v2), and the visitor's perspective, with conversation history persisted in DynamoDB. **What-If Mode** adds separate, saved hypothetical scenarios with assumptions and consequences, timeline decision context, and an explicit action to turn a discussion into a Butterfly Effect branch.
+5. **Stage 5: Discover the Butterfly Effect (`GalleryScreen` & `ButterflyScreen`)**
+   Visitors explore a three-stage ripple cascade (`THE MOMENT` → `THE RIPPLE` → `THE ECHO`) and interactive branching trees (`generate-butterfly-branch`) illustrating how a single choice reshapes opportunities and relationships over time.
 6. **Stage 6: Discover the Life That Is Still Possible (`PossibilitiesScreen`)**
-   After exploring their alternate lives, visitors receive a personalized reflection highlighting interests and ambitions they can still pursue alongside their current path, paired with a **Saved Next Steps** tracker persisted in DynamoDB.
+   After exploring their alternate lives, visitors receive three practical steps tagged by timeframe (`THIS WEEKEND`, `THIS MONTH`, `ONGOING`) with state-aware saving (`+ Save step` / `✓ Saved`) into a **Saved Next Steps** tracker persisted in DynamoDB.
 
 ---
 
@@ -74,7 +74,14 @@ The experience guides visitors through a six-stage personal journey:
 | **Amazon DynamoDB & AppSync** | Stores `Museum`, `AlternateLife` (including cached timeline JSON), `WhatIfScenario`, `ChatMessage`, and `SavedAction` records (`allow.owner()`, immutable `owner` field protection) and exposes authenticated GraphQL queries and mutations over HTTPS (`userPool` mode in `amplify/data/resource.ts`). |
 | **Amazon S3** | Provides authenticated exhibit artifact storage (`museumMedia` bucket in `amplify/storage/resource.ts`) for visitor-uploaded images up to 5 MB. |
 | **Amazon Cognito** | Handles email sign-up (capturing `preferred_username`, `nickname`, and `gender`), email verification, sign-in, and login-gated route access (`amplify/auth/resource.ts`). |
-| **React 19, Vite & Three.js** | Powers the 6-stage SPA, interactive Three.js landing canvas (`MuseumScene`, `FloatingParticles`), luminous frosted-glass CSS UI, and eight people-free twilight `.webp` room environments. |
+| **React 19, Vite & Three.js** | Powers the 6-stage SPA, interactive Three.js landing canvas (`MuseumScene`, `FloatingParticles`), luminous frosted-glass CSS UI, and 14 `.webp` background assets in `public/backgrounds/` (`01`–`04`, `06`, `07-life-timeline.webp` screen backdrops + 8 `05-*.webp` persona rooms). |
+
+### Background Assets (`public/backgrounds/` — 14 `.webp` files)
+
+| Asset | Purpose |
+| :--- | :--- |
+| `01-landing.webp`, `02-story-input.webp`, `03-generation-portal.webp`, `04-gallery-hall.webp`, `06-possibilities.webp`, `07-life-timeline.webp` | Dedicated full-bleed widescreen backdrops for Landing, Dream Input, Generation Portal, Gallery Hall, Present Possibilities, and Interactive Life Timeline screens (excluded from `VALID_ROOM_PATHS` via `GENERIC_APP_BACKGROUNDS` so they never leak onto memory tiles). |
+| `05-creator.webp`, `05-explorer.webp`, `05-researcher.webp`, `05-director.webp`, `05-musician.webp`, `05-community.webp`, `05-culinary.webp`, `05-default.webp` | Eight people-free `1920x1080` twilight room environments matched to each alternate life's semantic `sceneTheme`. |
 
 ---
 
@@ -92,25 +99,27 @@ The experience guides visitors through a six-stage personal journey:
 - Node.js 20+ and npm
 - AWS credentials configured locally (`aws configure`) with Amazon Bedrock access enabled for `apac.amazon.nova-pro-v1:0` in **`ap-southeast-2`**
 
-### Local Setup
+### Local Setup (Windows PowerShell: use `npm.cmd` / `npx.cmd`)
 
 ```bash
 # 1. Install dependencies
-npm install
+npm.cmd install
 
 # 2. Deploy the Amplify Gen 2 sandbox in ap-southeast-2 (generates amplify_outputs.json)
-npx ampx sandbox --once
+npx.cmd ampx sandbox --once
 
 # 3. Start the local Vite development server
-npm run dev
+npm.cmd run dev
 ```
 
 ### Lint & Production Build
 
 ```bash
-npm run lint
-npm run build
-npm run test:evaluation
+npx.cmd tsc -p amplify/tsconfig.json --noEmit
+npm.cmd test
+npm.cmd run lint
+npm.cmd run build
+npm.cmd run test:evaluation
 ```
 
 Evaluation thresholds and the bounded repair count are set in `amplify/functions/generate-museum/resource.ts` using `EVALUATION_EXCELLENT_THRESHOLD`, `EVALUATION_GOOD_THRESHOLD`, `EVALUATION_PASS_THRESHOLD`, and `EVALUATION_RETRY_LIMIT`. Museum evaluation JSON is stored on the existing owner-authorized `Museum` model; no additional DynamoDB table or IAM action is required. Evaluation failures are logged and leave generated content intact, while the UI marks the review unavailable.
@@ -162,11 +171,12 @@ New museum requests use an AWS Step Functions **Standard** workflow. Standard ex
 
 Workflow stages:
 
-1. `ValidateGenerationRequest` checks the saved story and moves the job to `IN_PROGRESS`.
-2. `GenerateMuseumContent` invokes the existing `generate-museum` Lambda. That Lambda already creates the three identities, biographies, memories and milestones, then runs the consistency evaluation.
-3. `GenerateLifeTimelines` invokes the existing timeline Lambda for each life and saves each completed timeline to the job before continuing. A retry skips timelines already saved.
-4. `CompleteMuseumGeneration` marks the job `COMPLETED` after the generated museum and timelines are durably stored in the job record.
-5. Every failed task enters `MarkGenerationFailed`. Transient Lambda and task failures receive exponential-backoff retries first.
+1. `ValidateGenerationRequest` checks the saved story and moves the job to `IN_PROGRESS` (`5%`).
+2. `GenerateMuseumContent` invokes `generate-museum` (creating the three identities, biographies, memories, milestones, and consistency evaluation) and stores `resultPayload` (`60%`).
+3. `CompleteMuseumGeneration` marks the job `COMPLETED` (`100%`) after the generated museum is durably stored in the job record.
+4. Every failed task enters `MarkGenerationFailed`. Transient Lambda and task failures receive up to 3 exponential-backoff retries first.
+
+Life Timelines (`generateLifeTimeline` mutation) are generated lazily on-demand when the visitor opens a persona's **Life Timeline** rather than during initial museum generation.
 
 The state machine passes only `jobId` and `userId` between steps. The submitted story and intermediate result are kept in a retained, on-demand DynamoDB table. `museumGenerationJob` is an authenticated AppSync query; its Lambda always scopes reads and writes by the Cognito `sub`, so a job ID alone cannot access another user's record. The frontend polls every five seconds and offers a resume button after refresh. It saves the completed result into the existing owner-authorized `Museum` and `AlternateLife` models. `Museum.generationJobId` makes that final save idempotent if a browser reconnects during persistence.
 
@@ -195,5 +205,6 @@ This repository includes a root [`amplify.yml`](./amplify.yml) configured for Am
 
 ## Documentation
 
+- **[`ARCHITECTURE_AND_FLOW.md`](./ARCHITECTURE_AND_FLOW.md):** Full end-to-end architecture, data flow, `sceneTheme` / memory mapping, and 14-feature matrix.
 - **[`PROCESS.md`](./PROCESS.md):** Phase-by-phase engineering roadmap (Phases 1–4) and post-deploy manual smoke-test checklist.
 - **[`TROUBLESHOOTING.md`](./TROUBLESHOOTING.md):** Resolution guide for Windows `EPERM` / `[FailedToBundleAsset]` file locks inside `.amplify\artifacts\cdk.out`.
